@@ -86,10 +86,13 @@ export async function connectSqlite({ sqlitePath }) {
     reports: new SqliteRepo(db, 'reports'),
     // system stock imported from PMV (one document per store + date)
     snapshots: new SqliteRepo(db, 'snapshots'),
+    // báo cáo bán hàng: one document per staff member, day and shift
+    sales: new SqliteRepo(db, 'sales'),
   };
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS users_nameKey ON users (json_extract(data, '$.nameKey'));
     CREATE INDEX IF NOT EXISTS reports_date_shift ON reports (json_extract(data, '$.date'), json_extract(data, '$.shift'));
+    CREATE INDEX IF NOT EXISTS sales_date_user ON sales (json_extract(data, '$.date'), json_extract(data, '$.userId'));
     CREATE INDEX IF NOT EXISTS counters_store ON counters (json_extract(data, '$.storeId'));
   `);
   return repos;

@@ -35,10 +35,12 @@ export default function Admin({ onBack }) {
       {tab === 'reports' && (
         <>
           <div className="view-switch">
-            <Segmented options={[{ value: 'list', label: 'Báo cáo đếm' }, { value: 'compare', label: 'So sánh tồn' }]}
+            <Segmented options={[{ value: 'list', label: 'Báo cáo đếm' }, { value: 'compare', label: 'So sánh tồn' }, { value: 'sales', label: 'Bán hàng' }]}
               value={reportView} onChange={setReportView} />
           </div>
-          {reportView === 'list' ? <Reports ask={ask} fail={fail} /> : <Comparison ask={ask} fail={fail} />}
+          {reportView === 'list' && <Reports ask={ask} fail={fail} />}
+          {reportView === 'compare' && <Comparison ask={ask} fail={fail} />}
+          {reportView === 'sales' && <Sales fail={fail} />}
         </>
       )}
       {tab === 'staff' && <Staff ask={ask} fail={fail} />}
@@ -52,6 +54,64 @@ export default function Admin({ onBack }) {
       </nav>
       {dialog}
     </main>
+  );
+}
+
+/* ---------------- Bán hàng ---------------- */
+// Per staff member: items sold on the chosen day (tap to see per shift / counter) and the total from the 1st of
+// that month to that day.
+function Sales({ fail }) {
+  const [date, setDate] = useState(today());
+  const [data, setData] = useState(null);
+  const [open, setOpen] = useState(null);
+  useEffect(() => {
+    setData(null);
+    api.get(`/admin/sales?date=${date}`).then(setData).catch(fail);
+  }, [date]);
+  const isToday = date === today();
+  return (
+    <>
+      <div className="group">
+        <div className="row"><span className="row-label">Ngày</span><input type="date" value={date} max={today()} onChange={(e) => e.target.value && setDate(e.target.value)} /></div>
+      </div>
+      {!data && <p className="muted center">Đang tải…</p>}
+      {data && (
+        <>
+          <div className="stats sale-stats">
+            <div className="stat"><span className="stat-shift">{isToday ? 'Hôm nay' : fmtDate(date)}</span><strong>{fmt(data.dayTotal)}</strong></div>
+            <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><strong>{fmt(data.monthTotal)}</strong></div>
+          </div>
+          <h3 className="group-title">Nhân viên · bán trong ngày / cộng dồn tháng</h3>
+          <div className="group">
+            {!data.rows.length && <p className="muted center pad">Chưa có nhân viên</p>}
+            {data.rows.map((u) => (
+              <div key={u.userId}>
+                <button className="row sale-user" aria-expanded={open === u.userId} disabled={!u.entries.length}
+                  onClick={() => setOpen(open === u.userId ? null : u.userId)}>
+                  <span className="row-label">{u.userName}</span>
+                  <span className="sale-nums">
+                    <b className={u.entries.length ? '' : 'muted'}>{u.entries.length ? fmt(u.day) : 'chưa nộp'}</b>
+                    <span className="muted small">tháng {fmt(u.month)} · {u.monthDays} ngày</span>
+                  </span>
+                </button>
+                {open === u.userId && (
+                  <div className="sale-detail">
+                    {u.entries.map((e) => (
+                      <div key={e.id}>
+                        <div className="sale-line"><b>Ca {e.shift} · {e.storeName}</b><span className="muted">{e.enteredOn ? `nhập ${fmtDate(e.enteredOn).slice(0, 5)} ` : ''}{e.time}{e.editCount > 0 ? ` · sửa ${e.editCount} lần` : ''}</span></div>
+                        {e.items.map((it) => (
+                          <div key={it.smallCounterId} className="sale-line"><span className="muted">{it.bigCounterName} › {it.smallCounterName}</span><span>{fmt(it.quantity)}</span></div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
   );
 }
 

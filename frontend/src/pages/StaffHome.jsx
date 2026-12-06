@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ClipboardIcon, GearIcon, HistoryIcon } from '../components/icons.jsx';
+import { ChartIcon, ClipboardIcon, GearIcon, HistoryIcon } from '../components/icons.jsx';
 import { Segmented } from '../components/ui.jsx';
 import { getTheme, setTheme } from '../theme.js';
 
@@ -9,7 +9,7 @@ const THEMES = [
   { value: 'dark', label: 'Tối' },
 ];
 
-export default function StaffHome({ user, onOpenReport, onOpenMine, onOpenAdmin, onLogout }) {
+export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenMine, onOpenAdmin, onLogout }) {
   const [theme, setThemeState] = useState(getTheme);
   const changeTheme = (t) => {
     setTheme(t);
@@ -26,6 +26,15 @@ export default function StaffHome({ user, onOpenReport, onOpenMine, onOpenAdmin,
         <span className="menu-text">
           <b>Báo cáo hàng thực tế</b>
           <span className="muted small">Nhập số lượng hàng theo quầy, vị trí</span>
+        </span>
+        <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+      </button>
+
+      <button className="menu-btn" onClick={onOpenSales} style={{ marginTop: 12 }}>
+        <span className="menu-icon" style={{ background: '#ff9500' }}><ChartIcon size={22} /></span>
+        <span className="menu-text">
+          <b>Báo cáo bán hàng</b>
+          <span className="muted small">Nhập số hàng đã bán theo quầy, ca</span>
         </span>
         <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
       </button>

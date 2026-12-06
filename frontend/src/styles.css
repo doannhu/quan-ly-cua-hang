@@ -540,3 +540,14 @@ body, .group, .stat, .menu-btn, .total-bar, .tabbar { transition: background-col
 .group-by .segmented { display: flex; }
 .group-by .segmented button { flex: 1; }
 .cmp-tol { flex-basis: 100%; }
+
+/* Báo cáo bán hàng */
+.sale-qty input { width: 110px; padding: 9px 8px; border-radius: 8px; background: var(--fill); text-align: right; font-weight: 600; font-size: 17px; }
+.sale-hint { margin: 10px 4px 0; }
+.sale-sub .row-label { white-space: normal; color: var(--muted); font-size: 15px; }
+.sale-days { margin: 0; padding: 0 16px 10px; }
+.sale-user { width: 100%; text-align: left; }
+.sale-user .sale-nums { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-variant-numeric: tabular-nums; }
+.sale-detail { padding: 0 16px 10px; font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
+.sale-detail .sale-line { display: flex; justify-content: space-between; gap: 12px; }
+.sale-stats { grid-template-columns: 1fr 1fr; }

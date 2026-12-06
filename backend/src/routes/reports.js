@@ -35,7 +35,7 @@ const SHIFT_NAME = { 1: 'Ca 1', 2: 'Ca 2', 3: 'Giao ca 1-2' };
 const byShift = (a, b) => [1, 3, 2].indexOf(a.shift) - [1, 3, 2].indexOf(b.shift);
 
 // Current date/time in the configured timezone.
-function nowParts() {
+export function nowParts() {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
       timeZone: config.timezone, hourCycle: 'h23',
