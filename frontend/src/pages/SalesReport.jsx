@@ -5,11 +5,23 @@ import { Picker, Row, Segmented, fmt, fmtDate, useDialog } from '../components/u
 
 // Selling happens in Ca 1 or Ca 2 (the "Giao ca 1-2" of Báo cáo hàng thực tế is a stock count, not a shift)
 const SALE_SHIFTS = [{ value: 1, label: 'Ca 1' }, { value: 2, label: 'Ca 2' }];
+// the two kinds staff enter: Nhẫn tròn 9999, and nữ trang = every other kind of gold
+export const SALE_KINDS = [
+  { key: 'nuTrang', label: 'Nữ trang', hint: 'Tất cả các loại vàng, trừ nhẫn tròn 9999' },
+  { key: 'nhanTron', label: 'Nhẫn tròn 9999' },
+];
 const defaultShift = () => (new Date().getHours() < 14 ? 1 : 2);
 const info = (title, message) => ({ title, message, actions: [{ label: 'OK', style: 'bold' }] });
 let seq = 0;
-const newSection = (it) => ({ key: ++seq, bigId: it?.bigCounterId || '', smallId: it?.smallCounterId || '', qty: it?.quantity ? String(it.quantity) : '' });
-const qtyOf = (s) => parseInt(s.qty, 10) || 0; // blank = 0
+const contractRow = (value = '', fresh = false) => ({ key: ++seq, value, fresh });
+// form state of one kind: { qty: '12', contracts: [{ key, value }] } (always at least one contract row)
+const kindForm = (saved) => ({
+  qty: saved?.qty ? String(saved.qty) : '',
+  contracts: saved?.contracts?.length ? saved.contracts.map((c) => contractRow(c)) : [contractRow()],
+});
+const emptyForm = () => ({ nuTrang: kindForm(), nhanTron: kindForm() });
+const qtyOf = (k) => parseInt(k.qty, 10) || 0; // blank = 0
+const contractsOf = (k) => k.contracts.map((c) => c.value.trim()).filter(Boolean);
 // today as YYYY-MM-DD on this device
 const localToday = () => {
   const d = new Date();
@@ -17,9 +29,9 @@ const localToday = () => {
 };
 const dm = (iso) => fmtDate(iso).slice(0, 5); // "06/12"
 
-// Báo cáo bán hàng (staff): per day (picked from the calendar, today by default) and shift, the number of items sold at
-// each small counter. A shift already entered opens with its numbers and is saved again with "Cập nhật". Below: that
-// day and its month so far.
+// Báo cáo bán hàng (staff): per day (picked from the calendar, today by default) and shift, the number of nữ trang and
+// of nhẫn tròn 9999 sold, each with its contract numbers. A shift already entered opens with its numbers and is saved
+// again with "Cập nhật". Below: that day and its month so far.
 export default function SalesReport({ user, onBack }) {
   const [dialog, ask] = useDialog();
   const [catalog, setCatalog] = useState(null);
@@ -27,7 +39,7 @@ export default function SalesReport({ user, onBack }) {
   const [mine, setMine] = useState(null); // GET /sales/mine?date=
   const [shift, setShift] = useState(defaultShift);
   const [storeId, setStoreId] = useState(() => localStorage.getItem('lastStore') || '');
-  const [sections, setSections] = useState([newSection()]);
+  const [form, setForm] = useState(emptyForm);
   const [now, setNow] = useState(new Date());
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
@@ -46,37 +58,33 @@ export default function SalesReport({ user, onBack }) {
   // the shift's saved numbers fill the form (or a blank form when the shift has none yet)
   useEffect(() => {
     if (!mine) return;
-    if (entry) {
-      setStoreId(entry.storeId);
-      setSections(entry.items.map(newSection));
-    } else {
-      setSections([newSection()]);
-    }
+    if (entry) setStoreId(entry.storeId);
+    setForm(entry ? { nuTrang: kindForm(entry.nuTrang), nhanTron: kindForm(entry.nhanTron) } : emptyForm());
   }, [mine, shift]);
 
   const store = catalog?.find((s) => s.id === storeId);
-  const bigOf = (s) => store?.bigCounters.find((b) => b.id === s.bigId);
-  const smallOf = (s) => bigOf(s)?.smallCounters.find((c) => c.id === s.smallId);
-  const total = sections.reduce((t, s) => t + qtyOf(s), 0);
-
-  const patch = (key, p) => setSections((ss) => ss.map((s) => (s.key === key ? { ...s, ...p } : s)));
+  const total = SALE_KINDS.reduce((t, { key }) => t + qtyOf(form[key]), 0);
   const pickStore = (id) => {
     setStoreId(id);
     localStorage.setItem('lastStore', id);
-    setSections([newSection()]);
   };
-  // a big counter with a single free small counter doesn't need the second pick
-  const pickBig = (key, bigId) => {
-    const taken = new Set(sections.filter((x) => x.key !== key).map((x) => x.smallId));
-    const free = (store?.bigCounters.find((b) => b.id === bigId)?.smallCounters || []).filter((c) => !taken.has(c.id));
-    patch(key, { bigId, smallId: free.length === 1 ? free[0].id : '' });
-  };
+  const patchKind = (key, fn) => setForm((f) => ({ ...f, [key]: fn(f[key]) }));
+  const setContract = (key, rk, value) =>
+    patchKind(key, (k) => ({ ...k, contracts: k.contracts.map((c) => (c.key === rk ? { ...c, value } : c)) }));
+  const addContract = (key) => patchKind(key, (k) => ({ ...k, contracts: [...k.contracts, contractRow('', true)] }));
+  const removeContract = (key, rk) =>
+    patchKind(key, (k) => {
+      const rest = k.contracts.filter((c) => c.key !== rk);
+      return { ...k, contracts: rest.length ? rest : [contractRow()] };
+    });
 
   const problem = (() => {
     if (!storeId) return 'Vui lòng chọn cửa hàng';
-    for (const [i, s] of sections.entries()) {
-      if (!s.bigId) return `Quầy ${i + 1}: vui lòng chọn quầy lớn`;
-      if (!s.smallId) return `Quầy ${i + 1}: vui lòng chọn quầy nhỏ`;
+    for (const { key, label } of SALE_KINDS) {
+      const list = contractsOf(form[key]);
+      const dup = list.find((c, i) => list.indexOf(c) !== i);
+      if (dup) return `${label}: số hợp đồng «${dup}» ghi 2 lần`;
+      if (list.length && !qtyOf(form[key])) return `${label}: có số hợp đồng nhưng chưa nhập số lượng`;
     }
     return '';
   })();
@@ -84,9 +92,9 @@ export default function SalesReport({ user, onBack }) {
   const submit = async () => {
     setBusy(true);
     try {
-      const saved = await api.put('/sales', {
-        date, storeId, shift, items: sections.map((s) => ({ bigCounterId: s.bigId, smallCounterId: s.smallId, quantity: qtyOf(s) })),
-      });
+      const body = { date, storeId, shift };
+      for (const { key } of SALE_KINDS) body[key] = { qty: qtyOf(form[key]), contracts: contractsOf(form[key]) };
+      const saved = await api.put('/sales', body);
       setDone({ ...saved, updated: !!entry });
       loadMine();
     } catch (e) {
@@ -97,7 +105,10 @@ export default function SalesReport({ user, onBack }) {
   };
   const confirm = () => {
     if (problem) return ask(info('Chưa đủ thông tin', problem));
-    const lines = sections.map((s) => `• ${bigOf(s).name} › ${smallOf(s).name}: ${fmt(qtyOf(s))}`).join('\n');
+    const lines = SALE_KINDS.map(({ key, label }) => {
+      const list = contractsOf(form[key]);
+      return `• ${label}: ${fmt(qtyOf(form[key]))}${list.length ? `\n   HĐ: ${list.join(', ')}` : ''}`;
+    }).join('\n');
     ask({
       title: entry ? 'Cập nhật số bán' : 'Nộp số bán',
       message: `${fmtDate(date)} · ${store.name} · Ca ${shift}\n${lines}\nTổng: ${fmt(total)}${entry ? `\n\nSố mới sẽ thay số đã nộp lúc ${entry.time}.` : ''}`,
@@ -112,14 +123,16 @@ export default function SalesReport({ user, onBack }) {
         <h1 className="center">{done.updated ? 'Đã cập nhật số bán' : 'Đã nộp số bán'}</h1>
         <p className="muted center">{fmtDate(done.date)} · {done.storeName} · Ca {done.shift}{done.editCount > 0 && ` · đã sửa ${done.editCount} lần`}</p>
         <div className="group">
-          {done.items.map((it) => (
-            <div key={it.smallCounterId} className="row">
-              <span className="row-label">{it.bigCounterName} › {it.smallCounterName}</span>
-              <b>{fmt(it.quantity)}</b>
+          {SALE_KINDS.map(({ key, label }) => (
+            <div key={key} className="row sale-done-row">
+              <span className="row-label">
+                {label}
+                {done[key].contracts.length > 0 && <span className="muted small sale-contracts">HĐ: {done[key].contracts.join(', ')}</span>}
+              </span>
+              <b>{fmt(done[key].qty)}</b>
             </div>
           ))}
           <div className="row"><b>Tổng ca</b><b>{fmt(done.total)}</b></div>
-          {mine && <div className="row"><span className="row-label">Tổng tháng đến {dm(mine.to)}</span><b>{fmt(mine.monthTotal)}</b></div>}
         </div>
         <button className="btn primary block" onClick={() => setDone(null)}>Xem / sửa số bán</button>
         <button className="btn link block" onClick={onBack}>Về trang chủ</button>
@@ -163,38 +176,37 @@ export default function SalesReport({ user, onBack }) {
         </p>
       )}
 
-      {sections.map((s, i) => {
-        const big = bigOf(s);
-        const small = smallOf(s);
-        const taken = new Set(sections.filter((x) => x.key !== s.key).map((x) => x.smallId));
+      {SALE_KINDS.map(({ key, label, hint }) => {
+        const k = form[key];
         return (
-          <section key={s.key}>
-            <div className="counter-head">
-              <h2>Quầy {i + 1}{small ? ` · ${small.name}` : ''}</h2>
-              {sections.length > 1 && (
-                <button className="btn link small danger-text" onClick={() => setSections((ss) => ss.filter((x) => x.key !== s.key))}>Xóa quầy</button>
-              )}
-            </div>
+          <section key={key}>
+            <div className="counter-head"><h2>{label}</h2></div>
+            {hint && <p className="muted small sale-kind-hint">{hint}</p>}
             <div className="group">
-              <Picker label="Quầy lớn" value={s.bigId} disabled={!store} onChange={(v) => pickBig(s.key, v)}
-                options={(store?.bigCounters || []).map((x) => ({ value: x.id, label: x.name }))} />
-              <Picker label="Quầy nhỏ" value={s.smallId} disabled={!big} onChange={(v) => patch(s.key, { smallId: v })}
-                options={(big?.smallCounters || []).filter((x) => !taken.has(x.id)).map((x) => ({ value: x.id, label: x.name }))} />
               <label className="row sale-qty">
                 <span className="row-label">Số lượng đã bán</span>
-                <input inputMode="numeric" placeholder="0" aria-label={`Số lượng đã bán quầy ${i + 1}`} value={s.qty}
-                  onChange={(e) => patch(s.key, { qty: e.target.value.replace(/\D/g, '') })} />
+                <input inputMode="numeric" placeholder="0" aria-label={`Số lượng ${label}`} value={k.qty}
+                  onChange={(e) => patchKind(key, (x) => ({ ...x, qty: e.target.value.replace(/\D/g, '') }))} />
               </label>
+              <div className="group-title sale-contract-title">Số hợp đồng</div>
+              {k.contracts.map((c, i) => (
+                <div key={c.key} className="row sale-contract">
+                  <span className="muted small sale-contract-no">{i + 1}</span>
+                  <input aria-label={`Số hợp đồng ${label} ${i + 1}`} placeholder="Nhập số hợp đồng" maxLength={40} value={c.value} autoFocus={c.fresh}
+                    onChange={(e) => setContract(key, c.key, e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addContract(key); } }} />
+                  {(k.contracts.length > 1 || c.value) && (
+                    <button className="pos-del" aria-label={`Xóa số hợp đồng ${i + 1}`} onClick={() => removeContract(key, c.key)}>×</button>
+                  )}
+                </div>
+              ))}
+              <button className="add-row" onClick={() => addContract(key)}>
+                <span className="plus">+</span> Thêm số hợp đồng
+              </button>
             </div>
           </section>
         );
       })}
-
-      <div className="group spaced">
-        <button className="add-row" disabled={!store} onClick={() => setSections((ss) => [...ss, newSection()])}>
-          <span className="plus">+</span> Thêm quầy
-        </button>
-      </div>
 
       {mine && (
         <>
@@ -204,37 +216,39 @@ export default function SalesReport({ user, onBack }) {
               const e = mine.entries.find((x) => x.shift === value);
               return (
                 <div key={value} className="row">
-                  <span className="row-label">{label}{e ? ` · ${e.storeName}` : ''}</span>
+                  <span className="row-label">
+                    {label}{e ? ` · ${e.storeName}` : ''}
+                    {e && <span className="muted small sale-contracts">{SALE_KINDS.map(({ key, label: l }) => `${l} ${fmt(e[key]?.qty || 0)}`).join(' · ')}</span>}
+                  </span>
                   <span className={e ? '' : 'muted'}>{e ? fmt(e.total) : 'chưa nộp'}</span>
                 </div>
               );
             })}
             <div className="row">
               <b>Tổng {isToday ? 'hôm nay' : 'ngày'}</b>
-              <b>{fmt(mine.entries.reduce((t, x) => t + x.total, 0))}</b>
+              <b>{fmt(mine.entries.reduce((t, x) => t + (x.total || 0), 0))}</b>
             </div>
           </div>
 
           <h3 className="group-title">Tháng {Number(month)} · từ 01/{month} đến {mine.to === mine.today ? 'hôm nay' : dm(mine.to)}</h3>
           <div className="group">
-            {mine.monthByCounter.map((c) => (
-              <div key={c.smallCounterId} className="row sale-sub">
-                <span className="row-label">{c.name}</span>
-                <span>{fmt(c.total)}</span>
+            {SALE_KINDS.map(({ key, label }) => (
+              <div key={key} className="row sale-sub">
+                <span className="row-label">{label}</span>
+                <span>{fmt(mine.monthByKind[key])}</span>
               </div>
             ))}
             <div className="row">
               <b>Tổng bán tháng đến {dm(mine.to)}</b>
               <b>{fmt(mine.monthTotal)}</b>
             </div>
-            <p className="muted small sale-days">{mine.monthDays} ngày có bán hàng trong tháng</p>
           </div>
         </>
       )}
 
       <div className="total-bar">
         <div>
-          <span className="muted">{isToday ? '' : `${dm(date)} · `}Tổng bán Ca {shift}{sections.length > 1 ? ` · ${sections.length} quầy` : ''}</span>
+          <span className="muted">{isToday ? '' : `${dm(date)} · `}Tổng bán Ca {shift}</span>
           <strong>{fmt(total)}</strong>
         </div>
         <button className="btn primary" disabled={busy || !mine} onClick={confirm}>

@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { CalendarIcon, ChartIcon, PencilIcon, StoreIcon, TrashIcon, UsersIcon } from '../components/icons.jsx';
 import { CounterBadge, Picker, SHIFTS, Segmented, counterColors, fmt, fmtDate, shiftLabel, useDialog } from '../components/ui.jsx';
 import Comparison from './Comparison.jsx';
+import { SALE_KINDS } from './SalesReport.jsx';
 
 const info = (title, message) => ({ title, message, actions: [{ label: 'OK', style: 'bold' }] });
 // a report row worth listing: counted something, or has a note/photos (rows left at 0 are skipped)
@@ -58,15 +59,19 @@ export default function Admin({ onBack }) {
 }
 
 /* ---------------- Bán hàng ---------------- */
-// Per staff member: items sold on the chosen day (tap to see per shift / counter) and the total from the 1st of
-// that month to that day.
+// Per staff member: nữ trang + nhẫn tròn 9999 sold on the chosen day (tap to see per shift, kind and contract numbers)
+// and the total from the 1st of that month to that day.
+const kindLine = (x) => SALE_KINDS.map(({ key, label }) => `${label} ${fmt(x?.[key]?.qty ?? x?.[key] ?? 0)}`).join(' · ');
 function Sales({ fail }) {
   const [date, setDate] = useState(today());
   const [data, setData] = useState(null);
+  const [check, setCheck] = useState(null); // GET /admin/sales/check: staff sales vs BC008 Ca 2, per store
   const [open, setOpen] = useState(null);
   useEffect(() => {
     setData(null);
+    setCheck(null);
     api.get(`/admin/sales?date=${date}`).then(setData).catch(fail);
+    api.get(`/admin/sales/check?date=${date}`).then(setCheck).catch(fail);
   }, [date]);
   const isToday = date === today();
   return (
@@ -81,6 +86,7 @@ function Sales({ fail }) {
             <div className="stat"><span className="stat-shift">{isToday ? 'Hôm nay' : fmtDate(date)}</span><strong>{fmt(data.dayTotal)}</strong></div>
             <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><strong>{fmt(data.monthTotal)}</strong></div>
           </div>
+          {check && <SalesCheck check={check} />}
           <h3 className="group-title">Nhân viên · bán trong ngày / cộng dồn tháng</h3>
           <div className="group">
             {!data.rows.length && <p className="muted center pad">Chưa có nhân viên</p>}
@@ -91,19 +97,23 @@ function Sales({ fail }) {
                   <span className="row-label">{u.userName}</span>
                   <span className="sale-nums">
                     <b className={u.entries.length ? '' : 'muted'}>{u.entries.length ? fmt(u.day) : 'chưa nộp'}</b>
-                    <span className="muted small">tháng {fmt(u.month)} · {u.monthDays} ngày</span>
+                    <span className="muted small">Tổng sp (t{Number(date.slice(5, 7))}/{date.slice(0, 4)}): {fmt(u.month)}</span>
                   </span>
                 </button>
                 {open === u.userId && (
                   <div className="sale-detail">
                     {u.entries.map((e) => (
-                      <div key={e.id}>
+                      <div key={e.id} className="sale-entry">
                         <div className="sale-line"><b>Ca {e.shift} · {e.storeName}</b><span className="muted">{e.enteredOn ? `nhập ${fmtDate(e.enteredOn).slice(0, 5)} ` : ''}{e.time}{e.editCount > 0 ? ` · sửa ${e.editCount} lần` : ''}</span></div>
-                        {e.items.map((it) => (
-                          <div key={it.smallCounterId} className="sale-line"><span className="muted">{it.bigCounterName} › {it.smallCounterName}</span><span>{fmt(it.quantity)}</span></div>
+                        {SALE_KINDS.map(({ key, label }) => (
+                          <div key={key}>
+                            <div className="sale-line"><span>{label}</span><b>{fmt(e[key].qty)}</b></div>
+                            {e[key].contracts.length > 0 && <div className="muted sale-contracts">HĐ: {e[key].contracts.join(', ')}</div>}
+                          </div>
                         ))}
                       </div>
                     ))}
+                    <div className="sale-line muted">Tháng: {kindLine(u.monthByKind)}</div>
                   </div>
                 )}
               </div>
@@ -113,6 +123,74 @@ function Sales({ fail }) {
       )}
     </>
   );
+}
+
+// Đủ / thiếu of the day's sales (admin only): per store and kind, what the staff reported sold (Ca 1 + Ca 2) against
+// Bán lẻ + Bán sỉ in the BC008 uploaded for Ca 2 (So sánh tồn). Thiếu = staff reported fewer items than the system.
+const saleDiff = (d) => (d === 0 ? 'Đủ' : d < 0 ? `Thiếu ${fmt(-d)}` : `Dư ${fmt(d)}`);
+const saleCls = (d) => (d === 0 ? 'd-ok' : d < 0 ? 'd-short' : 'd-over');
+function SalesCheck({ check }) {
+  const [open, setOpen] = useState({}); // { [storeId|kind]: the kind's products in the file are listed }
+  if (!check.stores.length) {
+    return <p className="muted small sale-check-empty">Chưa có số bán hay file BC008 Ca 2 nào cho ngày {fmtDate(check.date)}.</p>;
+  }
+  return check.stores.map((st) => {
+    const t = st.totals;
+    return (
+      <div key={st.storeId}>
+        <h3 className="group-title">Kiểm tra bán hàng · {st.storeName}</h3>
+        <div className="group">
+          {!st.snapshot ? (
+            <p className="muted small sale-check-note">
+              Chưa có BC008 Ca 2 ngày {fmtDate(check.date)} — tải ở «So sánh tồn» (chọn Ca 2) để kiểm tra.
+              {' '}Nhân viên đã báo: {kindLine(Object.fromEntries(st.kinds.map((k) => [k.key, k.reported])))}.
+            </p>
+          ) : (
+            <>
+              <div className="row sale-check-total">
+                <span className="sale-check-nums">
+                  <span>Hệ thống bán <b>{fmt(t.system)}</b></span>
+                  <span>Nhân viên báo <b>{fmt(t.reported)}</b></span>
+                </span>
+                <b className={`sale-check-diff ${saleCls(t.diff)}`}>{saleDiff(t.diff)}</b>
+              </div>
+              <p className="muted small sale-check-note">
+                BC008 Ca 2: {st.snapshot.name}
+                {st.snapshot.fromDate && st.snapshot.fromDate !== st.snapshot.toDate ? ` · file gồm nhiều ngày (${fmtDate(st.snapshot.fromDate)}–${fmtDate(st.snapshot.toDate)})` : ''}
+                {' · '}{st.entries} lần nộp{st.staff.length ? ` (${st.staff.join(', ')})` : ''}
+              </p>
+              {st.kinds.map((k) => {
+                const id = `${st.storeId}|${k.key}`;
+                return (
+                  <div key={k.key}>
+                    <button className={`cmp-item sale-kind ${k.diff < 0 ? 's-short' : k.diff > 0 ? 's-over' : ''}`} aria-expanded={!!open[id]}
+                      onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>
+                      <span className="cmp-main">
+                        <span className="cmp-pmv">{k.label}</span>
+                        <span className="cmp-nums">HT <b>{fmt(k.system)}</b> · NV <b>{fmt(k.reported)}</b> · {st.contracts[k.key]} số HĐ</span>
+                      </span>
+                      <span className="cmp-side"><b className={`cmp-diff ${saleCls(k.diff)}`}>{saleDiff(k.diff)}</b></span>
+                    </button>
+                    {open[id] && (
+                      <div className="sale-detail">
+                        {!k.products.length && <span className="muted">Không có sản phẩm bán trong file</span>}
+                        {k.products.map((p) => (
+                          <div key={p.name} className="sale-line"><span className="muted">{p.name}</span><span>{fmt(p.qty)}</span></div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
+          {st.duplicateContracts.length > 0 && (
+            <p className="small sale-check-note d-over">Số hợp đồng ghi trùng trong ngày: {st.duplicateContracts.join(', ')}</p>
+          )}
+        </div>
+      </div>
+    );
+  });
 }
 
 /* ---------------- Reports ---------------- */

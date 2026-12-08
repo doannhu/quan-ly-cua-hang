@@ -1,23 +1,31 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { adminOrAiKey, requireAuth } from '../middleware/auth.js';
+import { adminOrAiKey, requireAuth, requireRole } from '../middleware/auth.js';
+import { isSilver } from '../pmv.js';
 import { nowParts } from './reports.js';
 
-// Báo cáo bán hàng: each staff member enters, per shift of the day, how many items they sold at each small counter
-// (quầy nhỏ). One document per staff member, day and shift: { userId, userName, date, time, shift, storeId, storeName,
-// items: [{ bigCounterId, bigCounterName, smallCounterId, smallCounterName, quantity }], total, editCount }.
+// Báo cáo bán hàng: each staff member enters, per day and shift, how many items they sold of two kinds, with the
+// contract numbers (số hợp đồng) of those sales:
+//   nhanTron = Nhẫn tròn 9999; nuTrang = nữ trang, every other kind of gold.
+// One document per staff member, day and shift: { userId, userName, date, time, shift, storeId, storeName,
+//   nuTrang: { qty, contracts: [..] }, nhanTron: { qty, contracts: [..] }, total, editCount }.
 // Staff pick the day from a calendar (today or an earlier day, never a later one). Saving the same day and shift
 // again replaces it (the first time is kept).
+export const KINDS = [
+  { key: 'nuTrang', label: 'Nữ trang' },
+  { key: 'nhanTron', label: 'Nhẫn tròn 9999' },
+];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const kindInput = z.object({
+  qty: z.number().int().min(0).max(100_000),
+  contracts: z.array(z.string().trim().max(40)).max(500).default([]),
+});
 const saleInput = z.object({
   date: z.string().regex(DATE).optional(), // default today
   storeId: z.string(),
   shift: z.union([z.literal(1), z.literal(2)]),
-  items: z.array(z.object({
-    bigCounterId: z.string(),
-    smallCounterId: z.string(),
-    quantity: z.number().int().min(0).max(1_000_000),
-  })).min(1).max(50),
+  nuTrang: kindInput,
+  nhanTron: kindInput,
 });
 const byShift = (a, b) => a.shift - b.shift;
 const monthStart = (date) => `${date.slice(0, 7)}-01`;
@@ -25,31 +33,28 @@ const monthEnd = (date) => {
   const [y, m] = date.split('-').map(Number);
   return `${date.slice(0, 7)}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
+const qtyOf = (s, k) => s[k]?.qty || 0;
+const sumKinds = (list) => Object.fromEntries(KINDS.map(({ key }) => [key, list.reduce((t, s) => t + qtyOf(s, key), 0)]));
 
-export default function salesRoutes({ sales, stores, counters, users }) {
+// PMV product of the BC008 file -> kind: «Nhẫn Tròn 9999» is nhanTron, every other gold product nuTrang
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+export const kindOfProduct = (name) => (/nhan\s*tron/.test(norm(name)) ? 'nhanTron' : 'nuTrang');
+
+export default function salesRoutes({ sales, stores, counters, users, snapshots }) {
   const r = Router();
 
   // GET /api/sales/mine?date=YYYY-MM-DD (default today): the staff member's sales of that day, and their month of that
-  // day so far (from the 1st to today, or to the end of that month for an earlier month) in total and per counter.
+  // day so far (from the 1st to today, or to the end of that month for an earlier month) per kind and in total.
   r.get('/sales/mine', requireAuth, async (req, res) => {
     const { date: today } = nowParts();
     const date = DATE.test(req.query.date || '') && req.query.date <= today ? req.query.date : today;
     const to = monthEnd(date) < today ? monthEnd(date) : today;
     const month = await sales.find({ userId: req.user.id, date: { $gte: monthStart(date), $lte: to } });
-    const perCounter = new Map();
-    for (const s of month) {
-      for (const it of s.items) {
-        const c = perCounter.get(it.smallCounterId) || { smallCounterId: it.smallCounterId, name: `${it.bigCounterName} › ${it.smallCounterName}`, total: 0 };
-        c.total += it.quantity;
-        perCounter.set(it.smallCounterId, c);
-      }
-    }
     res.json({
       today, date, from: monthStart(date), to,
       entries: month.filter((s) => s.date === date).sort(byShift),
-      monthTotal: month.reduce((t, s) => t + s.total, 0),
-      monthDays: new Set(month.filter((s) => s.total > 0).map((s) => s.date)).size,
-      monthByCounter: [...perCounter.values()].filter((c) => c.total > 0).sort((a, b) => b.total - a.total),
+      monthByKind: sumKinds(month),
+      monthTotal: month.reduce((t, s) => t + (s.total || 0), 0),
     });
   });
 
@@ -58,56 +63,52 @@ export default function salesRoutes({ sales, stores, counters, users }) {
     const b = saleInput.safeParse(req.body);
     if (!b.success) return res.status(400).json({ error: 'Dữ liệu bán hàng không hợp lệ' });
     const d = b.data;
-    const ids = d.items.map((x) => x.smallCounterId);
-    if (new Set(ids).size !== ids.length) return res.status(400).json({ error: 'Mỗi quầy nhỏ chỉ được chọn một lần' });
     const store = await stores.get(d.storeId);
     if (!store) return res.status(400).json({ error: 'Cửa hàng không hợp lệ' });
-    const items = [];
-    for (const it of d.items) {
-      const [big, small] = await Promise.all([counters.get(it.bigCounterId), counters.get(it.smallCounterId)]);
-      if (!big || !small || big.storeId !== store.id || big.parentId || small.parentId !== big.id) {
-        return res.status(400).json({ error: 'Quầy lớn / quầy nhỏ không hợp lệ' });
-      }
-      items.push({ bigCounterId: big.id, bigCounterName: big.name, smallCounterId: small.id, smallCounterName: small.name, quantity: it.quantity });
-    }
     const at = nowParts();
     const date = d.date || at.date;
     if (date > at.date) return res.status(400).json({ error: 'Không nhập được số bán cho ngày sau hôm nay' });
+    // contract numbers: blanks dropped, each once per kind
+    const kind = (x) => ({ qty: x.qty, contracts: [...new Set(x.contracts.filter(Boolean))] });
     const doc = {
-      userId: req.user.id, userName: req.user.name, date, shift: d.shift,
-      storeId: store.id, storeName: store.name, items, total: items.reduce((t, x) => t + x.quantity, 0),
+      userId: req.user.id, userName: req.user.name, date, shift: d.shift, storeId: store.id, storeName: store.name,
+      nuTrang: kind(d.nuTrang), nhanTron: kind(d.nhanTron), total: d.nuTrang.qty + d.nhanTron.qty,
     };
     const [old] = await sales.find({ userId: req.user.id, date, shift: d.shift });
     if (old) {
-      return res.json(await sales.update(old.id, { ...doc, editedAt: new Date().toISOString(), editCount: (old.editCount || 0) + 1 }));
+      return res.json(await sales.update(old.id, { ...doc, items: null, editedAt: new Date().toISOString(), editCount: (old.editCount || 0) + 1 }));
     }
     // time = when it was entered (also for an earlier day)
     res.status(201).json(await sales.insert({ ...doc, time: at.time, ...(date !== at.date && { enteredOn: at.date }), editCount: 0 }));
   });
 
   // ---- admin / AI agents (read-only) ----
-  // GET /api/admin/sales?date=YYYY-MM-DD (default today): per staff member, what they sold that day (per shift and
-  // counter) and their total from the 1st of that month to that day. Active staff who sold nothing are listed with 0.
+  // GET /api/admin/sales?date=YYYY-MM-DD (default today): per staff member, what they sold that day (per shift, kind and
+  // contract numbers) and their total from the 1st of that month to that day. Active staff who sold nothing are
+  // listed with 0.
   r.get('/admin/sales', adminOrAiKey, async (req, res) => {
     const date = DATE.test(req.query.date || '') ? req.query.date : nowParts().date;
     const list = await sales.find({ date: { $gte: monthStart(date), $lte: date } });
     const rows = new Map();
     const rowOf = (id, name) => {
-      if (!rows.has(id)) rows.set(id, { userId: id, userName: name, day: 0, month: 0, monthDays: new Set(), entries: [] });
+      if (!rows.has(id)) rows.set(id, { userId: id, userName: name, day: 0, month: 0, monthList: [], entries: [] });
       return rows.get(id);
     };
     for (const u of await users.find({ active: true })) if (u.role !== 'admin') rowOf(u.id, u.name);
     for (const s of list) {
       const row = rowOf(s.userId, s.userName);
-      row.month += s.total;
-      if (s.total > 0) row.monthDays.add(s.date);
+      row.month += s.total || 0;
+      row.monthList.push(s);
       if (s.date === date) {
-        row.day += s.total;
-        row.entries.push({ id: s.id, shift: s.shift, time: s.time, enteredOn: s.enteredOn || null, storeName: s.storeName, total: s.total, editCount: s.editCount || 0, items: s.items });
+        row.day += s.total || 0;
+        row.entries.push({
+          id: s.id, shift: s.shift, time: s.time, enteredOn: s.enteredOn || null, storeName: s.storeName, total: s.total || 0,
+          editCount: s.editCount || 0, nuTrang: s.nuTrang || { qty: 0, contracts: [] }, nhanTron: s.nhanTron || { qty: 0, contracts: [] },
+        });
       }
     }
     const out = [...rows.values()]
-      .map(({ monthDays, ...x }) => ({ ...x, monthDays: monthDays.size, entries: x.entries.sort(byShift) }))
+      .map(({ monthList, ...x }) => ({ ...x, monthByKind: sumKinds(monthList), entries: x.entries.sort(byShift) }))
       .sort((a, b) => b.day - a.day || b.month - a.month || a.userName.localeCompare(b.userName, 'vi'));
     res.json({
       date, from: monthStart(date), rows: out,
@@ -115,5 +116,73 @@ export default function salesRoutes({ sales, stores, counters, users }) {
     });
   });
 
+  // GET /api/admin/sales/check?date=YYYY-MM-DD (default today) — admin only: per store, what the staff reported sold
+  // that day (both shifts) against the sales in the BC008 file uploaded for Ca 2 of that day (So sánh tồn), whose
+  // "Bán lẻ" + "Bán sỉ" cover the whole day. Staff never see this result.
+  // Per kind: system = Bán lẻ + Bán sỉ of its products in the file, reported = the staff's numbers; diff = reported −
+  // system (0 Đủ, < 0 Thiếu, > 0 Dư). Stores with neither a Ca 2 file nor sales that day are left out.
+  r.get('/admin/sales/check', [requireAuth, requireRole('admin')], async (req, res) => {
+    const date = DATE.test(req.query.date || '') ? req.query.date : nowParts().date;
+    const [storeList, daySales, daySnaps] = await Promise.all([
+      stores.find({}, { sort: { name: 1 } }), sales.find({ date }), snapshots.find({ date }, { sort: { createdAt: -1 } }),
+    ]);
+    const out = [];
+    for (const store of storeList) {
+      const mine = daySales.filter((s) => s.storeId === store.id);
+      const snaps = daySnaps.filter((s) => s.storeId === store.id);
+      // the Ca 2 file; an upload from before shifts were recorded counts too
+      const snap = snaps.find((s) => s.shift === 2) || snaps.find((s) => s.shift == null) || null;
+      if (!snap && !mine.length) continue;
+      out.push(checkStore(store, await counters.find({ storeId: store.id }), mine, snap));
+    }
+    res.json({ date, stores: out });
+  });
+
   return r;
+}
+
+// One store's day: staff sales vs the Ca 2 BC008 sales, per kind (see GET /admin/sales/check).
+function checkStore(store, counterList, daySales, snap) {
+  const reported = sumKinds(daySales);
+  // a contract number written more than once that day (by anyone, any kind)
+  const seen = new Map();
+  for (const s of daySales) {
+    for (const { key } of KINDS) for (const c of s[key]?.contracts || []) seen.set(c, (seen.get(c) || 0) + 1);
+  }
+  const base = {
+    storeId: store.id, storeName: store.name, entries: daySales.length,
+    staff: [...new Set(daySales.map((s) => s.userName))],
+    contracts: Object.fromEntries(KINDS.map(({ key }) => [key, daySales.reduce((t, s) => t + (s[key]?.contracts?.length || 0), 0)])),
+    duplicateContracts: [...seen].filter(([, n]) => n > 1).map(([c]) => c),
+  };
+  const reportedTotal = KINDS.reduce((t, { key }) => t + reported[key], 0);
+  if (!snap) {
+    return { ...base, snapshot: null, kinds: KINDS.map(({ key, label }) => ({ key, label, system: null, reported: reported[key], diff: null, products: [] })),
+      totals: { system: null, reported: reportedTotal, diff: null } };
+  }
+
+  // silver lines are left out for a store without silver counters (as in So sánh tồn): nữ trang = the other gold
+  const storeHasSilver = counterList.some((c) => isSilver(c.name));
+  const products = new Map(); // PMV quầy nhỏ -> items sold (Bán lẻ + Bán sỉ)
+  for (const it of snap.items) {
+    if (!storeHasSilver && isSilver(it.smallName)) continue;
+    const q = (Number(it.retailQty) || 0) + (Number(it.wholesaleQty) || 0);
+    products.set(it.smallName, (products.get(it.smallName) || 0) + q);
+  }
+  const kinds = KINDS.map(({ key, label }) => {
+    const list = [...products].filter(([n, q]) => q > 0 && kindOfProduct(n) === key)
+      .map(([name, qty]) => ({ name, qty })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'vi'));
+    const system = list.reduce((t, x) => t + x.qty, 0);
+    return { key, label, system, reported: reported[key], diff: reported[key] - system, products: list };
+  });
+  const system = kinds.reduce((t, x) => t + x.system, 0);
+  return {
+    ...base,
+    snapshot: {
+      id: snap.id, name: snap.name || snap.fileName || '', shift: snap.shift ?? null, uploadedAt: snap.createdAt,
+      fromDate: snap.fromDate || null, toDate: snap.toDate || snap.date, // a file over several days sums them
+    },
+    kinds,
+    totals: { system, reported: reportedTotal, diff: reportedTotal - system },
+  };
 }

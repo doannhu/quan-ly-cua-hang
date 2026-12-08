@@ -551,3 +551,17 @@ body, .group, .stat, .menu-btn, .total-bar, .tabbar { transition: background-col
 .sale-detail { padding: 0 16px 10px; font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
 .sale-detail .sale-line { display: flex; justify-content: space-between; gap: 12px; }
 .sale-stats { grid-template-columns: 1fr 1fr; }
+.sale-check-total { align-items: center; }
+.sale-check-nums { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
+.sale-check-diff { font-size: 20px; white-space: nowrap; }
+.sale-check-note { margin: 0; padding: 4px 16px 10px; }
+.sale-check-empty { margin: 12px 4px 0; }
+.sale-kind-hint { margin: 4px 4px 0; }
+.sale-contract-title { padding-top: 12px; }
+.sale-contract { gap: 10px; }
+.sale-contract-no { min-width: 1.4em; text-align: right; font-variant-numeric: tabular-nums; }
+.sale-contract input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--fill); font-size: 16px; }
+.sale-contracts { display: block; white-space: normal; word-break: break-word; font-size: 13px; }
+.sale-done-row .row-label { white-space: normal; }
+.sale-entry { padding-bottom: 6px; }
+button.sale-kind { width: 100%; text-align: left; }
