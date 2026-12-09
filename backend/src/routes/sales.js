@@ -16,16 +16,17 @@ export const KINDS = [
   { key: 'nhanTron', label: 'Nhẫn tròn 9999' },
 ];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const kindInput = z.object({
-  qty: z.number().int().min(0).max(100_000),
-  contracts: z.array(z.string().trim().max(40)).max(500).default([]),
-});
+// quantities are rounded to 3 decimals (nhẫn tròn 9999 may be a decimal, e.g. 5.2; nữ trang is a whole number)
+export const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+const contractList = z.array(z.string().trim().max(40)).max(500).default([]);
+const kindInput = z.object({ qty: z.number().int().min(0).max(100_000), contracts: contractList });
+const decimalKindInput = z.object({ qty: z.number().min(0).max(100_000).transform(round3), contracts: contractList });
 const saleInput = z.object({
   date: z.string().regex(DATE).optional(), // default today
   storeId: z.string(),
   shift: z.union([z.literal(1), z.literal(2)]),
   nuTrang: kindInput,
-  nhanTron: kindInput,
+  nhanTron: decimalKindInput,
 });
 const byShift = (a, b) => a.shift - b.shift;
 const monthStart = (date) => `${date.slice(0, 7)}-01`;
@@ -34,7 +35,8 @@ const monthEnd = (date) => {
   return `${date.slice(0, 7)}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
 const qtyOf = (s, k) => s[k]?.qty || 0;
-const sumKinds = (list) => Object.fromEntries(KINDS.map(({ key }) => [key, list.reduce((t, s) => t + qtyOf(s, key), 0)]));
+const sumKinds = (list) => Object.fromEntries(KINDS.map(({ key }) => [key, round3(list.reduce((t, s) => t + qtyOf(s, key), 0))]));
+const sumTotal = (list, f = (x) => x.total) => round3(list.reduce((t, x) => t + (f(x) || 0), 0));
 
 // PMV product of the BC008 file -> kind: «Nhẫn Tròn 9999» is nhanTron, every other gold product nuTrang
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
@@ -47,7 +49,7 @@ const bonusInput = z.object({
   nuTrang: z.number().int().min(0).max(100_000_000),
   nhanTron: z.number().int().min(0).max(100_000_000),
 });
-export const bonusOf = (byKind, rates) => KINDS.reduce((t, { key }) => t + (byKind[key] || 0) * (rates[key] || 0), 0);
+export const bonusOf = (byKind, rates) => Math.round(KINDS.reduce((t, { key }) => t + (byKind[key] || 0) * (rates[key] || 0), 0));
 
 export default function salesRoutes({ sales, stores, counters, users, snapshots, settings }) {
   const r = Router();
@@ -72,7 +74,7 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
       today, date, from: monthStart(date), to,
       entries: day,
       monthByKind,
-      monthTotal: month.reduce((t, s) => t + (s.total || 0), 0),
+      monthTotal: sumTotal(month),
       // thưởng bán hàng (đồng): that day, and the month up to `to`
       bonus: { rates, day: bonusOf(sumKinds(day), rates), month: bonusOf(monthByKind, rates) },
     });
@@ -92,7 +94,7 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
     const kind = (x) => ({ qty: x.qty, contracts: [...new Set(x.contracts.filter(Boolean))] });
     const doc = {
       userId: req.user.id, userName: req.user.name, date, shift: d.shift, storeId: store.id, storeName: store.name,
-      nuTrang: kind(d.nuTrang), nhanTron: kind(d.nhanTron), total: d.nuTrang.qty + d.nhanTron.qty,
+      nuTrang: kind(d.nuTrang), nhanTron: kind(d.nhanTron), total: round3(d.nuTrang.qty + d.nhanTron.qty),
     };
     const [old] = await sales.find({ userId: req.user.id, date, shift: d.shift });
     if (old) {
@@ -131,13 +133,13 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
     const out = [...rows.values()]
       .map(({ monthList, dayList, ...x }) => {
         const monthByKind = sumKinds(monthList);
-        return { ...x, monthByKind, entries: x.entries.sort(byShift),
+        return { ...x, day: round3(x.day), month: round3(x.month), monthByKind, entries: x.entries.sort(byShift),
           dayBonus: bonusOf(sumKinds(dayList), rates), monthBonus: bonusOf(monthByKind, rates) };
       })
       .sort((a, b) => b.day - a.day || b.month - a.month || a.userName.localeCompare(b.userName, 'vi'));
     res.json({
       date, from: monthStart(date), rows: out,
-      dayTotal: out.reduce((t, x) => t + x.day, 0), monthTotal: out.reduce((t, x) => t + x.month, 0),
+      dayTotal: sumTotal(out, (x) => x.day), monthTotal: sumTotal(out, (x) => x.month),
       bonusRates: rates,
       dayBonus: out.reduce((t, x) => t + x.dayBonus, 0), monthBonus: out.reduce((t, x) => t + x.monthBonus, 0),
     });
@@ -194,7 +196,7 @@ function checkStore(store, counterList, daySales, snap) {
     contracts: Object.fromEntries(KINDS.map(({ key }) => [key, daySales.reduce((t, s) => t + (s[key]?.contracts?.length || 0), 0)])),
     duplicateContracts: [...seen].filter(([, n]) => n > 1).map(([c]) => c),
   };
-  const reportedTotal = KINDS.reduce((t, { key }) => t + reported[key], 0);
+  const reportedTotal = round3(KINDS.reduce((t, { key }) => t + reported[key], 0));
   if (!snap) {
     return { ...base, snapshot: null, kinds: KINDS.map(({ key, label }) => ({ key, label, system: null, reported: reported[key], diff: null, products: [] })),
       totals: { system: null, reported: reportedTotal, diff: null } };
@@ -212,7 +214,7 @@ function checkStore(store, counterList, daySales, snap) {
     const list = [...products].filter(([n, q]) => q > 0 && kindOfProduct(n) === key)
       .map(([name, qty]) => ({ name, qty })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'vi'));
     const system = list.reduce((t, x) => t + x.qty, 0);
-    return { key, label, system, reported: reported[key], diff: reported[key] - system, products: list };
+    return { key, label, system, reported: reported[key], diff: round3(reported[key] - system), products: list };
   });
   const system = kinds.reduce((t, x) => t + x.system, 0);
   return {
@@ -222,6 +224,6 @@ function checkStore(store, counterList, daySales, snap) {
       fromDate: snap.fromDate || null, toDate: snap.toDate || snap.date, // a file over several days sums them
     },
     kinds,
-    totals: { system, reported: reportedTotal, diff: reportedTotal - system },
+    totals: { system, reported: reportedTotal, diff: round3(reportedTotal - system) },
   };
 }

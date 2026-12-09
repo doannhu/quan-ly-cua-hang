@@ -8,7 +8,7 @@ const SALE_SHIFTS = [{ value: 1, label: 'Ca 1' }, { value: 2, label: 'Ca 2' }];
 // the two kinds staff enter: Nhẫn tròn 9999, and nữ trang = every other kind of gold
 export const SALE_KINDS = [
   { key: 'nuTrang', label: 'Nữ trang', hint: 'Tất cả các loại vàng, trừ nhẫn tròn 9999' },
-  { key: 'nhanTron', label: 'Nhẫn tròn 9999' },
+  { key: 'nhanTron', label: 'Nhẫn tròn 9999', decimal: true }, // may be a decimal, e.g. 5.2
 ];
 const defaultShift = () => (new Date().getHours() < 14 ? 1 : 2);
 const info = (title, message) => ({ title, message, actions: [{ label: 'OK', style: 'bold' }] });
@@ -20,7 +20,15 @@ const kindForm = (saved) => ({
   contracts: saved?.contracts?.length ? saved.contracts.map((c) => contractRow(c)) : [contractRow()],
 });
 const emptyForm = () => ({ nuTrang: kindForm(), nhanTron: kindForm() });
-const qtyOf = (k) => parseInt(k.qty, 10) || 0; // blank = 0
+const round3 = (n) => Math.round(n * 1000) / 1000;
+const qtyOf = (k) => round3(parseFloat(k.qty) || 0); // blank = 0
+// what the quantity box keeps: digits only, or for a decimal kind digits with one "." (a typed "," counts as ".")
+// and at most 3 decimals
+const cleanQty = (v, decimal) => {
+  if (!decimal) return v.replace(/\D/g, '');
+  const [int, ...rest] = v.replace(/,/g, '.').replace(/[^\d.]/g, '').split('.');
+  return rest.length ? `${int || '0'}.${rest.join('').slice(0, 3)}` : int;
+};
 const contractsOf = (k) => k.contracts.map((c) => c.value.trim()).filter(Boolean);
 // today as YYYY-MM-DD on this device
 const localToday = () => {
@@ -63,7 +71,7 @@ export default function SalesReport({ user, onBack }) {
   }, [mine, shift]);
 
   const store = catalog?.find((s) => s.id === storeId);
-  const total = SALE_KINDS.reduce((t, { key }) => t + qtyOf(form[key]), 0);
+  const total = round3(SALE_KINDS.reduce((t, { key }) => t + qtyOf(form[key]), 0));
   const pickStore = (id) => {
     setStoreId(id);
     localStorage.setItem('lastStore', id);
@@ -176,7 +184,7 @@ export default function SalesReport({ user, onBack }) {
         </p>
       )}
 
-      {SALE_KINDS.map(({ key, label, hint }) => {
+      {SALE_KINDS.map(({ key, label, hint, decimal }) => {
         const k = form[key];
         return (
           <section key={key}>
@@ -185,8 +193,8 @@ export default function SalesReport({ user, onBack }) {
             <div className="group">
               <label className="row sale-qty">
                 <span className="row-label">Số lượng đã bán</span>
-                <input inputMode="numeric" placeholder="0" aria-label={`Số lượng ${label}`} value={k.qty}
-                  onChange={(e) => patchKind(key, (x) => ({ ...x, qty: e.target.value.replace(/\D/g, '') }))} />
+                <input inputMode={decimal ? 'decimal' : 'numeric'} placeholder={decimal ? '0.0' : '0'} aria-label={`Số lượng ${label}`} value={k.qty}
+                  onChange={(e) => patchKind(key, (x) => ({ ...x, qty: cleanQty(e.target.value, decimal) }))} />
               </label>
               <div className="group-title sale-contract-title">Số hóa đơn</div>
               {k.contracts.map((c, i) => (
