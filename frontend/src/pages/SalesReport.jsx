@@ -233,7 +233,7 @@ export default function SalesReport({ user, onBack }) {
                   <b>{fmt(mine.bonus.day)}đ</b>
                 </div>
                 <div className="row">
-                  <span className="row-label">Cộng dồn tháng đến {dm(mine.to)}</span>
+                  <span className="row-label">Thưởng đến hiện tại</span>
                   <b>{fmt(mine.bonus.month)}đ</b>
                 </div>
               </div>
