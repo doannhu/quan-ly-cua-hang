@@ -83,8 +83,8 @@ export default function SalesReport({ user, onBack }) {
     for (const { key, label } of SALE_KINDS) {
       const list = contractsOf(form[key]);
       const dup = list.find((c, i) => list.indexOf(c) !== i);
-      if (dup) return `${label}: số hợp đồng «${dup}» ghi 2 lần`;
-      if (list.length && !qtyOf(form[key])) return `${label}: có số hợp đồng nhưng chưa nhập số lượng`;
+      if (dup) return `${label}: số hóa đơn «${dup}» ghi 2 lần`;
+      if (list.length && !qtyOf(form[key])) return `${label}: có số hóa đơn nhưng chưa nhập số lượng`;
     }
     return '';
   })();
@@ -188,20 +188,20 @@ export default function SalesReport({ user, onBack }) {
                 <input inputMode="numeric" placeholder="0" aria-label={`Số lượng ${label}`} value={k.qty}
                   onChange={(e) => patchKind(key, (x) => ({ ...x, qty: e.target.value.replace(/\D/g, '') }))} />
               </label>
-              <div className="group-title sale-contract-title">Số hợp đồng</div>
+              <div className="group-title sale-contract-title">Số hóa đơn</div>
               {k.contracts.map((c, i) => (
                 <div key={c.key} className="row sale-contract">
                   <span className="muted small sale-contract-no">{i + 1}</span>
-                  <input aria-label={`Số hợp đồng ${label} ${i + 1}`} placeholder="Nhập số hợp đồng" maxLength={40} value={c.value} autoFocus={c.fresh}
+                  <input aria-label={`Số hóa đơn ${label} ${i + 1}`} placeholder="Nhập số hóa đơn" maxLength={40} value={c.value} autoFocus={c.fresh}
                     onChange={(e) => setContract(key, c.key, e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addContract(key); } }} />
                   {(k.contracts.length > 1 || c.value) && (
-                    <button className="pos-del" aria-label={`Xóa số hợp đồng ${i + 1}`} onClick={() => removeContract(key, c.key)}>×</button>
+                    <button className="pos-del" aria-label={`Xóa số hóa đơn ${i + 1}`} onClick={() => removeContract(key, c.key)}>×</button>
                   )}
                 </div>
               ))}
-              <button className="add-row" onClick={() => addContract(key)}>
-                <span className="plus">+</span> Thêm số hợp đồng
+              <button className="add-row" aria-label={`Thêm số hóa đơn ${label}`} title="Thêm số hóa đơn" onClick={() => addContract(key)}>
+                <span className="plus">+</span>
               </button>
             </div>
           </section>
@@ -210,26 +210,6 @@ export default function SalesReport({ user, onBack }) {
 
       {mine && (
         <>
-          <h3 className="group-title">Đã bán {dayLabel}</h3>
-          <div className="group">
-            {SALE_SHIFTS.map(({ value, label }) => {
-              const e = mine.entries.find((x) => x.shift === value);
-              return (
-                <div key={value} className="row">
-                  <span className="row-label">
-                    {label}{e ? ` · ${e.storeName}` : ''}
-                    {e && <span className="muted small sale-contracts">{SALE_KINDS.map(({ key, label: l }) => `${l} ${fmt(e[key]?.qty || 0)}`).join(' · ')}</span>}
-                  </span>
-                  <span className={e ? '' : 'muted'}>{e ? fmt(e.total) : 'chưa nộp'}</span>
-                </div>
-              );
-            })}
-            <div className="row">
-              <b>Tổng {isToday ? 'hôm nay' : 'ngày'}</b>
-              <b>{fmt(mine.entries.reduce((t, x) => t + (x.total || 0), 0))}</b>
-            </div>
-          </div>
-
           <h3 className="group-title">Tháng {Number(month)} · từ 01/{month} đến {mine.to === mine.today ? 'hôm nay' : dm(mine.to)}</h3>
           <div className="group">
             {SALE_KINDS.map(({ key, label }) => (
@@ -243,6 +223,25 @@ export default function SalesReport({ user, onBack }) {
               <b>{fmt(mine.monthTotal)}</b>
             </div>
           </div>
+
+          {mine.bonus && (
+            <>
+              <h3 className="group-title">Thưởng bán hàng</h3>
+              <div className="group sale-bonus">
+                <div className="row">
+                  <span className="row-label">{isToday ? 'Hôm nay' : `Ngày ${dm(date)}`}</span>
+                  <b>{fmt(mine.bonus.day)}đ</b>
+                </div>
+                <div className="row">
+                  <span className="row-label">Cộng dồn tháng đến {dm(mine.to)}</span>
+                  <b>{fmt(mine.bonus.month)}đ</b>
+                </div>
+              </div>
+              <p className="muted small sale-kind-hint">
+                Mỗi sản phẩm: {SALE_KINDS.map(({ key, label }) => `${label} ${fmt(mine.bonus.rates[key])}đ`).join(' · ')}
+              </p>
+            </>
+          )}
         </>
       )}
 

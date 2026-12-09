@@ -61,16 +61,18 @@ export default function Admin({ onBack }) {
 /* ---------------- Bán hàng ---------------- */
 // Per staff member: nữ trang + nhẫn tròn 9999 sold on the chosen day (tap to see per shift, kind and contract numbers)
 // and the total from the 1st of that month to that day.
+const money = (n) => `${fmt(n)}đ`;
 const kindLine = (x) => SALE_KINDS.map(({ key, label }) => `${label} ${fmt(x?.[key]?.qty ?? x?.[key] ?? 0)}`).join(' · ');
 function Sales({ fail }) {
   const [date, setDate] = useState(today());
   const [data, setData] = useState(null);
   const [check, setCheck] = useState(null); // GET /admin/sales/check: staff sales vs BC008 Ca 2, per store
   const [open, setOpen] = useState(null);
+  const load = () => api.get(`/admin/sales?date=${date}`).then(setData).catch(fail);
   useEffect(() => {
     setData(null);
     setCheck(null);
-    api.get(`/admin/sales?date=${date}`).then(setData).catch(fail);
+    load();
     api.get(`/admin/sales/check?date=${date}`).then(setCheck).catch(fail);
   }, [date]);
   const isToday = date === today();
@@ -83,8 +85,8 @@ function Sales({ fail }) {
       {data && (
         <>
           <div className="stats sale-stats">
-            <div className="stat"><span className="stat-shift">{isToday ? 'Hôm nay' : fmtDate(date)}</span><strong>{fmt(data.dayTotal)}</strong></div>
-            <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><strong>{fmt(data.monthTotal)}</strong></div>
+            <div className="stat"><span className="stat-shift">{isToday ? 'Hôm nay' : fmtDate(date)}</span><strong>{fmt(data.dayTotal)}</strong><span className="muted">Thưởng {money(data.dayBonus)}</span></div>
+            <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><strong>{fmt(data.monthTotal)}</strong><span className="muted">Thưởng {money(data.monthBonus)}</span></div>
           </div>
           {check && <SalesCheck check={check} />}
           <h3 className="group-title">Nhân viên · bán trong ngày / cộng dồn tháng</h3>
@@ -96,8 +98,8 @@ function Sales({ fail }) {
                   onClick={() => setOpen(open === u.userId ? null : u.userId)}>
                   <span className="row-label">{u.userName}</span>
                   <span className="sale-nums">
-                    <b className={u.entries.length ? '' : 'muted'}>{u.entries.length ? fmt(u.day) : 'chưa nộp'}</b>
-                    <span className="muted small">Tổng sp (t{Number(date.slice(5, 7))}/{date.slice(0, 4)}): {fmt(u.month)}</span>
+                    <b className={u.entries.length ? '' : 'muted'}>{fmt(u.day)}/{fmt(u.month)}</b>
+                    <span className="muted small">{money(u.dayBonus)}/{money(u.monthBonus)}</span>
                   </span>
                 </button>
                 {open === u.userId && (
@@ -114,13 +116,62 @@ function Sales({ fail }) {
                       </div>
                     ))}
                     <div className="sale-line muted">Tháng: {kindLine(u.monthByKind)}</div>
+                    <div className="sale-line"><span>Thưởng ngày</span><b>{money(u.dayBonus)}</b></div>
+                    <div className="sale-line"><span>Thưởng cộng dồn tháng</span><b>{money(u.monthBonus)}</b></div>
                   </div>
                 )}
               </div>
             ))}
           </div>
+          <BonusRates rates={data.bonusRates} fail={fail} onSaved={load} />
         </>
       )}
+    </>
+  );
+}
+
+// Thưởng bán hàng per item of each kind (đồng); applies to every day, staff see their own bonus
+function BonusRates({ rates, fail, onSaved }) {
+  const [form, setForm] = useState(null); // null = not editing
+  const [busy, setBusy] = useState(false);
+  const digits = (v) => String(v).replace(/\D/g, '');
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put('/admin/sales/bonus', Object.fromEntries(SALE_KINDS.map(({ key }) => [key, Number(form[key] || 0)])));
+      setForm(null);
+      onSaved();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <h3 className="group-title">Thưởng bán hàng · mỗi sản phẩm</h3>
+      <div className="group">
+        {SALE_KINDS.map(({ key, label }) => (
+          <label key={key} className="row sale-qty">
+            <span className="row-label">{label}</span>
+            {form ? (
+              <input inputMode="numeric" aria-label={`Thưởng mỗi ${label}`} value={form[key] ? fmt(form[key]) : ''} placeholder="0"
+                onChange={(e) => setForm({ ...form, [key]: digits(e.target.value) })} />
+            ) : <b>{money(rates[key])}</b>}
+          </label>
+        ))}
+        {form ? (
+          <div className="row bonus-actions">
+            <button className="btn link" onClick={() => setForm(null)} disabled={busy}>Hủy</button>
+            <button className="btn primary" onClick={save} disabled={busy}>Lưu</button>
+          </div>
+        ) : (
+          <button className="add-row" onClick={() => setForm(Object.fromEntries(SALE_KINDS.map(({ key }) => [key, String(rates[key])])))}>
+            <PencilIcon size={18} /> Sửa mức thưởng
+          </button>
+        )}
+      </div>
+      <p className="muted small sale-kind-hint">Mức thưởng áp dụng cho mọi ngày, kể cả ngày đã nhập.</p>
     </>
   );
 }
@@ -185,7 +236,7 @@ function SalesCheck({ check }) {
             </>
           )}
           {st.duplicateContracts.length > 0 && (
-            <p className="small sale-check-note d-over">Số hợp đồng ghi trùng trong ngày: {st.duplicateContracts.join(', ')}</p>
+            <p className="small sale-check-note d-over">Số hóa đơn ghi trùng trong ngày: {st.duplicateContracts.join(', ')}</p>
           )}
         </div>
       </div>

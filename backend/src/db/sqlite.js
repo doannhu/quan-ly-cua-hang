@@ -88,6 +88,8 @@ export async function connectSqlite({ sqlitePath }) {
     snapshots: new SqliteRepo(db, 'snapshots'),
     // báo cáo bán hàng: one document per staff member, day and shift
     sales: new SqliteRepo(db, 'sales'),
+    // app settings, one document per key (e.g. salesBonus: thưởng bán hàng per item)
+    settings: new SqliteRepo(db, 'settings'),
   };
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS users_nameKey ON users (json_extract(data, '$.nameKey'));

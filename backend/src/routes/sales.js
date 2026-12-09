@@ -5,7 +5,7 @@ import { isSilver } from '../pmv.js';
 import { nowParts } from './reports.js';
 
 // Báo cáo bán hàng: each staff member enters, per day and shift, how many items they sold of two kinds, with the
-// contract numbers (số hợp đồng) of those sales:
+// contract numbers (số hóa đơn) of those sales:
 //   nhanTron = Nhẫn tròn 9999; nuTrang = nữ trang, every other kind of gold.
 // One document per staff member, day and shift: { userId, userName, date, time, shift, storeId, storeName,
 //   nuTrang: { qty, contracts: [..] }, nhanTron: { qty, contracts: [..] }, total, editCount }.
@@ -40,8 +40,22 @@ const sumKinds = (list) => Object.fromEntries(KINDS.map(({ key }) => [key, list.
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
 export const kindOfProduct = (name) => (/nhan\s*tron/.test(norm(name)) ? 'nhanTron' : 'nuTrang');
 
-export default function salesRoutes({ sales, stores, counters, users, snapshots }) {
+// Thưởng bán hàng: đồng per item sold of each kind, set by the admin (settings doc key 'salesBonus'). The current
+// rates apply to every day, so a change also changes the bonus of days already entered.
+export const DEFAULT_BONUS = { nuTrang: 10_000, nhanTron: 3_000 };
+const bonusInput = z.object({
+  nuTrang: z.number().int().min(0).max(100_000_000),
+  nhanTron: z.number().int().min(0).max(100_000_000),
+});
+export const bonusOf = (byKind, rates) => KINDS.reduce((t, { key }) => t + (byKind[key] || 0) * (rates[key] || 0), 0);
+
+export default function salesRoutes({ sales, stores, counters, users, snapshots, settings }) {
   const r = Router();
+  const bonusDoc = async () => (await settings.find({ key: 'salesBonus' }))[0] || null;
+  const bonusRates = async () => {
+    const d = await bonusDoc();
+    return Object.fromEntries(KINDS.map(({ key }) => [key, Number.isInteger(d?.[key]) ? d[key] : DEFAULT_BONUS[key]]));
+  };
 
   // GET /api/sales/mine?date=YYYY-MM-DD (default today): the staff member's sales of that day, and their month of that
   // day so far (from the 1st to today, or to the end of that month for an earlier month) per kind and in total.
@@ -49,12 +63,18 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots 
     const { date: today } = nowParts();
     const date = DATE.test(req.query.date || '') && req.query.date <= today ? req.query.date : today;
     const to = monthEnd(date) < today ? monthEnd(date) : today;
-    const month = await sales.find({ userId: req.user.id, date: { $gte: monthStart(date), $lte: to } });
+    const [month, rates] = await Promise.all([
+      sales.find({ userId: req.user.id, date: { $gte: monthStart(date), $lte: to } }), bonusRates(),
+    ]);
+    const day = month.filter((s) => s.date === date).sort(byShift);
+    const monthByKind = sumKinds(month);
     res.json({
       today, date, from: monthStart(date), to,
-      entries: month.filter((s) => s.date === date).sort(byShift),
-      monthByKind: sumKinds(month),
+      entries: day,
+      monthByKind,
       monthTotal: month.reduce((t, s) => t + (s.total || 0), 0),
+      // thưởng bán hàng (đồng): that day, and the month up to `to`
+      bonus: { rates, day: bonusOf(sumKinds(day), rates), month: bonusOf(monthByKind, rates) },
     });
   });
 
@@ -88,10 +108,10 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots 
   // listed with 0.
   r.get('/admin/sales', adminOrAiKey, async (req, res) => {
     const date = DATE.test(req.query.date || '') ? req.query.date : nowParts().date;
-    const list = await sales.find({ date: { $gte: monthStart(date), $lte: date } });
+    const [list, rates] = await Promise.all([sales.find({ date: { $gte: monthStart(date), $lte: date } }), bonusRates()]);
     const rows = new Map();
     const rowOf = (id, name) => {
-      if (!rows.has(id)) rows.set(id, { userId: id, userName: name, day: 0, month: 0, monthList: [], entries: [] });
+      if (!rows.has(id)) rows.set(id, { userId: id, userName: name, day: 0, month: 0, monthList: [], dayList: [], entries: [] });
       return rows.get(id);
     };
     for (const u of await users.find({ active: true })) if (u.role !== 'admin') rowOf(u.id, u.name);
@@ -101,6 +121,7 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots 
       row.monthList.push(s);
       if (s.date === date) {
         row.day += s.total || 0;
+        row.dayList.push(s);
         row.entries.push({
           id: s.id, shift: s.shift, time: s.time, enteredOn: s.enteredOn || null, storeName: s.storeName, total: s.total || 0,
           editCount: s.editCount || 0, nuTrang: s.nuTrang || { qty: 0, contracts: [] }, nhanTron: s.nhanTron || { qty: 0, contracts: [] },
@@ -108,12 +129,30 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots 
       }
     }
     const out = [...rows.values()]
-      .map(({ monthList, ...x }) => ({ ...x, monthByKind: sumKinds(monthList), entries: x.entries.sort(byShift) }))
+      .map(({ monthList, dayList, ...x }) => {
+        const monthByKind = sumKinds(monthList);
+        return { ...x, monthByKind, entries: x.entries.sort(byShift),
+          dayBonus: bonusOf(sumKinds(dayList), rates), monthBonus: bonusOf(monthByKind, rates) };
+      })
       .sort((a, b) => b.day - a.day || b.month - a.month || a.userName.localeCompare(b.userName, 'vi'));
     res.json({
       date, from: monthStart(date), rows: out,
       dayTotal: out.reduce((t, x) => t + x.day, 0), monthTotal: out.reduce((t, x) => t + x.month, 0),
+      bonusRates: rates,
+      dayBonus: out.reduce((t, x) => t + x.dayBonus, 0), monthBonus: out.reduce((t, x) => t + x.monthBonus, 0),
     });
+  });
+
+  // GET/PUT /api/admin/sales/bonus — admin only: thưởng bán hàng per item of each kind (đồng)
+  r.get('/admin/sales/bonus', [requireAuth, requireRole('admin')], async (req, res) => res.json(await bonusRates()));
+  r.put('/admin/sales/bonus', [requireAuth, requireRole('admin')], async (req, res) => {
+    const b = bonusInput.safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Mức thưởng không hợp lệ' });
+    const cur = await bonusDoc();
+    const patch = { ...b.data, updatedAt: new Date().toISOString(), updatedBy: req.user.name };
+    if (cur) await settings.update(cur.id, patch);
+    else await settings.insert({ key: 'salesBonus', ...patch });
+    res.json(await bonusRates());
   });
 
   // GET /api/admin/sales/check?date=YYYY-MM-DD (default today) — admin only: per store, what the staff reported sold

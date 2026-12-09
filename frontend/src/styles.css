@@ -565,3 +565,4 @@ body, .group, .stat, .menu-btn, .total-bar, .tabbar { transition: background-col
 .sale-done-row .row-label { white-space: normal; }
 .sale-entry { padding-bottom: 6px; }
 button.sale-kind { width: 100%; text-align: left; }
+.bonus-actions { justify-content: flex-end; gap: 8px; }

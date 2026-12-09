@@ -66,5 +66,6 @@ export async function connectMongo({ mongoUri, mongoDb }) {
     reports: new MongoRepo(db.collection('reports')),
     snapshots: new MongoRepo(db.collection('snapshots')),
     sales: new MongoRepo(db.collection('sales')),
+    settings: new MongoRepo(db.collection('settings')),
   };
 }
