@@ -65,6 +65,11 @@ export default function Admin({ onBack }) {
 // and the total from the 1st of that month to that day.
 const money = (n) => `${fmt(n)}đ`;
 const kindLine = (x) => SALE_KINDS.map(({ key, label }) => `${label} ${fmt(x?.[key]?.qty ?? x?.[key] ?? 0)}`).join(' · ');
+// all staff added up per kind: nữ trang (món) and nhẫn tròn 9999 (chỉ); pick(u) gives one staff member's { nuTrang, nhanTron }
+const kindTotal = (rows, pick) => Object.fromEntries(['nuTrang', 'nhanTron'].map((k) => [k, Math.round(rows.reduce((t, u) => t + (pick(u)?.[k] || 0), 0) * 1000) / 1000]));
+const KindTotal = ({ k }) => (
+  <span className="kind-total"><span><b>{fmt(k.nuTrang)}</b> món</span><span><b>{fmt(k.nhanTron)}</b> chỉ</span></span>
+);
 function Sales({ ask, fail }) {
   const [date, setDate] = useState(today());
   const [data, setData] = useState(null);
@@ -87,8 +92,8 @@ function Sales({ ask, fail }) {
       {data && (
         <>
           <div className="stats sale-stats">
-            <div className="stat"><span className="stat-shift">{isToday ? 'Hôm nay' : fmtDate(date)}</span><strong>{fmt(data.dayTotal)}</strong><span className="muted">Thưởng {money(data.dayBonus)}</span></div>
-            <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><strong>{fmt(data.monthTotal)}</strong><span className="muted">Thưởng {money(data.monthBonus)}</span></div>
+            <div className="stat"><span className="stat-shift">{isToday ? 'Hôm nay' : fmtDate(date)}</span><KindTotal k={kindTotal(data.rows, (u) => u.daily?.find((d) => d.date === date))} /><span className="muted">Thưởng {money(data.dayBonus)}</span></div>
+            <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><KindTotal k={kindTotal(data.rows, (u) => u.monthByKind)} /><span className="muted">Thưởng {money(data.monthBonus)}</span></div>
           </div>
           <SalesDashboard data={data} date={date} isToday={isToday} />
           <SalesTrend rows={data.rows} date={date} />

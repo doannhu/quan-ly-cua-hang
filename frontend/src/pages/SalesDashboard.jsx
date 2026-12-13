@@ -20,13 +20,21 @@ export default function SalesDashboard({ data, date, isToday }) {
   const [period, setPeriod] = useState('month'); // day | month
   const [hover, setHover] = useState(null); // index of the pie slice under the pointer / last tapped
   const value = (u) => (period === 'day' ? u.day : u.month);
+  // per kind for the period: nữ trang (món) and nhẫn tròn 9999 (chỉ) shown apart in the ranking
+  const kinds = (u) => (period === 'day' ? u.daily?.find((d) => d.date === date) : u.monthByKind) || { nuTrang: 0, nhanTron: 0 };
   const ranked = data.rows.filter((u) => value(u) > 0).sort((a, b) => value(b) - value(a) || a.userName.localeCompare(b.userName, 'vi'));
   const all = ranked.reduce((t, u) => t + value(u), 0);
 
-  const slices = ranked.slice(0, PIE_SLOTS).map((u, i) => ({ key: u.userId, name: u.userName, value: value(u), color: `var(--series-${i + 1})` }));
+  // nữ trang (món) and nhẫn tròn 9999 (chỉ) added up over a list of staff
+  const kindSum = (list) => {
+    const r3 = (n) => Math.round(n * 1000) / 1000;
+    return { nuTrang: r3(list.reduce((t, u) => t + (kinds(u).nuTrang || 0), 0)), nhanTron: r3(list.reduce((t, u) => t + (kinds(u).nhanTron || 0), 0)) };
+  };
+  const kindText = (k) => `${fmt(k.nuTrang)} món & ${fmt(k.nhanTron)} chỉ`;
+  const slices = ranked.slice(0, PIE_SLOTS).map((u, i) => ({ key: u.userId, name: u.userName, value: value(u), kinds: kindSum([u]), color: `var(--series-${i + 1})` }));
   const rest = ranked.slice(PIE_SLOTS);
   if (rest.length) {
-    slices.push({ key: 'other', name: `Khác (${rest.length} người)`, value: rest.reduce((t, u) => t + value(u), 0), color: 'var(--series-other)' });
+    slices.push({ key: 'other', name: `Khác (${rest.length} người)`, value: rest.reduce((t, u) => t + value(u), 0), kinds: kindSum(rest), color: 'var(--series-other)' });
   }
   let a = 0;
   const arcs = slices.map((s) => {
@@ -50,7 +58,7 @@ export default function SalesDashboard({ data, date, isToday }) {
         <>
           <div className="group dash-pie">
             <svg viewBox="0 0 160 160" width="160" height="160" role="img"
-              aria-label={`Tỉ lệ hàng bán của từng nhân viên: ${arcs.map((s) => `${s.name} ${fmtPct(s.pct)}`).join(', ')}`}
+              aria-label={`Tỉ lệ hàng bán của từng nhân viên: ${arcs.map((s) => `${s.name} ${kindText(s.kinds)}, ${fmtPct(s.pct)}`).join('; ')}`}
               onMouseLeave={() => setHover(null)}>
               {arcs.length === 1 ? (
                 <circle cx="80" cy="80" r="72" fill={arcs[0].color} onMouseEnter={() => setHover(0)} onClick={() => setHover(0)} />
@@ -62,9 +70,9 @@ export default function SalesDashboard({ data, date, isToday }) {
             <div className="dash-pie-side">
               <div className="dash-pie-tip" aria-live="polite">
                 {shown ? (
-                  <><b>{shown.name}</b><span>{fmt(shown.value)} món · {fmtPct(shown.pct)}</span></>
+                  <><b>{shown.name}</b><span>{kindText(shown.kinds)} · {fmtPct(shown.pct)}</span></>
                 ) : (
-                  <><b>{fmt(all)} món</b><span className="muted">{period === 'day' ? `Ngày ${dayText}` : `Từ 01 đến ${fmtDate(date).slice(0, 5)}`}</span></>
+                  <><b>{kindText(kindSum(ranked))}</b><span className="muted">Tất cả nhân viên · {period === 'day' ? `Ngày ${dayText}` : `Từ 01 đến ${fmtDate(date).slice(0, 5)}`}</span></>
                 )}
               </div>
               <ul className="dash-legend">
@@ -83,14 +91,17 @@ export default function SalesDashboard({ data, date, isToday }) {
             {ranked.map((u, i) => (
               <div key={u.userId} className="row dash-rank">
                 <span className={`dash-pos${i < 3 ? ' top' : ''}`}>{i < 3 ? <span aria-label={`Hạng ${i + 1}`}>★</span> : i + 1}</span>
-                <span className="row-label">
-                  {u.userName}
-                  {i < 3 && <span className="muted small"> · hạng {i + 1}</span>}
+                <span className="row-label dash-who">
+                  <span className="dash-name">
+                    {u.userName}
+                    {i < 3 && <span className="muted small"> · hạng {i + 1}</span>}
+                  </span>
+                  <span className="dash-kinds">
+                    <span>Nữ trang <b>{fmt(kinds(u).nuTrang)}</b> món</span>
+                    <span>Nhẫn tròn 9999 <b>{fmt(kinds(u).nhanTron)}</b> chỉ</span>
+                  </span>
                 </span>
-                <span className="dash-val">
-                  <b>{fmt(value(u))}</b>
-                  <span className="muted small">{fmtPct(pct(value(u), all))}</span>
-                </span>
+                <span className="dash-val muted small">{fmtPct(pct(value(u), all))}</span>
               </div>
             ))}
           </div>
