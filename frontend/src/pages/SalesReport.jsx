@@ -37,9 +37,9 @@ const localToday = () => {
 };
 const dm = (iso) => fmtDate(iso).slice(0, 5); // "06/12"
 
-// Báo cáo bán hàng (staff): per day (picked from the calendar, today by default) and shift, the number of nữ trang and
-// of nhẫn tròn 9999 sold, each with its contract numbers. A shift already entered opens with its numbers and is saved
-// again with "Cập nhật". Below: that day and its month so far.
+// Báo cáo bán hàng (staff): per day (picked from the calendar, today by default) the number of nữ trang and of nhẫn
+// tròn 9999 sold, each with its invoice numbers. One report per day (Ca 1 or Ca 2), sent once: a day already reported
+// shows what was sent, read-only. Below: the month so far and the bonus.
 export default function SalesReport({ user, onBack }) {
   const [dialog, ask] = useDialog();
   const [catalog, setCatalog] = useState(null);
@@ -62,13 +62,8 @@ export default function SalesReport({ user, onBack }) {
   const isToday = date === (mine?.today || localToday());
   const dayLabel = isToday ? 'hôm nay' : `ngày ${fmtDate(date)}`;
 
-  const entry = mine?.entries.find((x) => x.shift === shift);
-  // the shift's saved numbers fill the form (or a blank form when the shift has none yet)
-  useEffect(() => {
-    if (!mine) return;
-    if (entry) setStoreId(entry.storeId);
-    setForm(entry ? { nuTrang: kindForm(entry.nuTrang), nhanTron: kindForm(entry.nhanTron) } : emptyForm());
-  }, [mine, shift]);
+  const sent = mine?.entries || []; // reports already sent for the day (more than one only from before the rule)
+  useEffect(() => { setForm(emptyForm()); }, [date]);
 
   const store = catalog?.find((s) => s.id === storeId);
   const total = round3(SALE_KINDS.reduce((t, { key }) => t + qtyOf(form[key]), 0));
@@ -103,7 +98,7 @@ export default function SalesReport({ user, onBack }) {
       const body = { date, storeId, shift };
       for (const { key } of SALE_KINDS) body[key] = { qty: qtyOf(form[key]), contracts: contractsOf(form[key]) };
       const saved = await api.put('/sales', body);
-      setDone({ ...saved, updated: !!entry });
+      setDone(saved);
       loadMine();
     } catch (e) {
       ask(info('Không thể nộp', e.message));
@@ -118,9 +113,9 @@ export default function SalesReport({ user, onBack }) {
       return `• ${label}: ${fmt(qtyOf(form[key]))}${list.length ? `\n   HĐ: ${list.join(', ')}` : ''}`;
     }).join('\n');
     ask({
-      title: entry ? 'Cập nhật số bán' : 'Nộp số bán',
-      message: `${fmtDate(date)} · ${store.name} · Ca ${shift}\n${lines}\nTổng: ${fmt(total)}${entry ? `\n\nSố mới sẽ thay số đã nộp lúc ${entry.time}.` : ''}`,
-      actions: [{ label: 'Hủy' }, { label: entry ? 'Cập nhật' : 'Nộp', style: 'bold', onClick: submit }],
+      title: 'Nộp số bán',
+      message: `${fmtDate(date)} · ${store.name} · Ca ${shift}\n${lines}\nTổng: ${fmt(total)}\n\nMỗi ngày chỉ nộp 1 lần, nộp rồi không sửa được.`,
+      actions: [{ label: 'Hủy' }, { label: 'Nộp', style: 'bold', onClick: submit }],
     });
   };
 
@@ -128,8 +123,8 @@ export default function SalesReport({ user, onBack }) {
     return (
       <main className="page center-screen">
         <div className="check"><CheckIcon size={44} /></div>
-        <h1 className="center">{done.updated ? 'Đã cập nhật số bán' : 'Đã nộp số bán'}</h1>
-        <p className="muted center">{fmtDate(done.date)} · {done.storeName} · Ca {done.shift}{done.editCount > 0 && ` · đã sửa ${done.editCount} lần`}</p>
+        <h1 className="center">Đã nộp số bán</h1>
+        <p className="muted center">{fmtDate(done.date)} · {done.storeName} · Ca {done.shift}</p>
         <div className="group">
           {SALE_KINDS.map(({ key, label }) => (
             <div key={key} className="row sale-done-row">
@@ -142,7 +137,7 @@ export default function SalesReport({ user, onBack }) {
           ))}
           <div className="row"><b>Tổng ca</b><b>{fmt(done.total)}</b></div>
         </div>
-        <button className="btn primary block" onClick={() => setDone(null)}>Xem / sửa số bán</button>
+        <button className="btn primary block" onClick={() => setDone(null)}>Xem báo cáo bán hàng</button>
         <button className="btn link block" onClick={onBack}>Về trang chủ</button>
       </main>
     );
@@ -167,24 +162,48 @@ export default function SalesReport({ user, onBack }) {
             onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
         <Row label="Thời gian"><span>{now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span></Row>
-        <div className="row shift-row">
-          <span className="row-label">Ca làm</span>
-          <Segmented options={SALE_SHIFTS} value={shift} onChange={setShift} />
-        </div>
+        {mine && !sent.length && (
+          <div className="row shift-row">
+            <span className="row-label">Ca làm</span>
+            <Segmented options={SALE_SHIFTS} value={shift} onChange={setShift} />
+          </div>
+        )}
       </div>
 
-      <div className="group">
-        <Picker label="Cửa hàng" value={storeId} onChange={pickStore} placeholder={catalog ? 'Chọn…' : 'Đang tải…'}
-          options={(catalog || []).map((s) => ({ value: s.id, label: s.name }))} />
-      </div>
+      {!mine && <p className="muted center">Đang tải…</p>}
 
-      {entry && (
-        <p className="muted small sale-hint">
-          Đã nộp Ca {shift} {dayLabel}{entry.enteredOn ? ` (nhập lúc ${entry.time} ngày ${dm(entry.enteredOn)})` : ` lúc ${entry.time}`}{entry.editCount > 0 ? ` · đã sửa ${entry.editCount} lần` : ''}. Sửa số rồi bấm «Cập nhật».
-        </p>
+      {sent.length > 0 && (
+        <>
+          <p className="muted small sale-hint">Đã nộp báo cáo bán hàng {dayLabel}. Mỗi ngày chỉ nộp 1 lần, không sửa được.</p>
+          {sent.map((e) => (
+            <div key={e.id} className="group">
+              <div className="row">
+                <b>Ca {e.shift} · {e.storeName}</b>
+                <span className="muted small">{e.enteredOn ? `nhập ${dm(e.enteredOn)} ` : ''}{e.time}</span>
+              </div>
+              {SALE_KINDS.map(({ key, label }) => (
+                <div key={key} className="row sale-done-row">
+                  <span className="row-label">
+                    {label}
+                    {e[key]?.contracts?.length > 0 && <span className="muted small sale-contracts">HĐ: {e[key].contracts.join(', ')}</span>}
+                  </span>
+                  <b>{fmt(e[key]?.qty || 0)}</b>
+                </div>
+              ))}
+              <div className="row"><b>Tổng</b><b>{fmt(e.total)}</b></div>
+            </div>
+          ))}
+        </>
       )}
 
-      {SALE_KINDS.map(({ key, label, hint, decimal }) => {
+      {mine && !sent.length && (
+        <div className="group">
+          <Picker label="Cửa hàng" value={storeId} onChange={pickStore} placeholder={catalog ? 'Chọn…' : 'Đang tải…'}
+            options={(catalog || []).map((s) => ({ value: s.id, label: s.name }))} />
+        </div>
+      )}
+
+      {mine && !sent.length && SALE_KINDS.map(({ key, label, hint, decimal }) => {
         const k = form[key];
         return (
           <section key={key}>
@@ -253,15 +272,17 @@ export default function SalesReport({ user, onBack }) {
         </>
       )}
 
-      <div className="total-bar">
-        <div>
-          <span className="muted">{isToday ? '' : `${dm(date)} · `}Tổng bán Ca {shift}</span>
-          <strong>{fmt(total)}</strong>
+      {mine && !sent.length && (
+        <div className="total-bar">
+          <div>
+            <span className="muted">{isToday ? '' : `${dm(date)} · `}Tổng bán Ca {shift}</span>
+            <strong>{fmt(total)}</strong>
+          </div>
+          <button className="btn primary" disabled={busy} onClick={confirm}>
+            {busy ? 'Đang nộp…' : 'Nộp số bán'}
+          </button>
         </div>
-        <button className="btn primary" disabled={busy || !mine} onClick={confirm}>
-          {busy ? 'Đang nộp…' : entry ? 'Cập nhật' : 'Nộp số bán'}
-        </button>
-      </div>
+      )}
       {dialog}
     </main>
   );

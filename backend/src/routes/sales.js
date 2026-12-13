@@ -9,8 +9,9 @@ import { nowParts } from './reports.js';
 //   nhanTron = Nhẫn tròn 9999; nuTrang = nữ trang, every other kind of gold.
 // One document per staff member, day and shift: { userId, userName, date, time, shift, storeId, storeName,
 //   nuTrang: { qty, contracts: [..] }, nhanTron: { qty, contracts: [..] }, total, editCount }.
-// Staff pick the day from a calendar (today or an earlier day, never a later one). Saving the same day and shift
-// again replaces it (the first time is kept).
+// Staff pick the day from a calendar (today or an earlier day, never a later one) and send one report per day, for
+// Ca 1 or Ca 2, once: a second one that day is refused and a sent report cannot be changed. Days with two reports from
+// before this rule are found by GET /admin/sales/duplicates.
 export const KINDS = [
   { key: 'nuTrang', label: 'Nữ trang' },
   { key: 'nhanTron', label: 'Nhẫn tròn 9999' },
@@ -80,7 +81,7 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
     });
   });
 
-  // Save (or replace) the signed-in user's sales of one shift of a day (default today; a later day is refused).
+  // Send the signed-in user's sales of a day (default today; a later day is refused), once per day.
   r.put('/sales', requireAuth, async (req, res) => {
     const b = saleInput.safeParse(req.body);
     if (!b.success) return res.status(400).json({ error: 'Dữ liệu bán hàng không hợp lệ' });
@@ -96,9 +97,9 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
       userId: req.user.id, userName: req.user.name, date, shift: d.shift, storeId: store.id, storeName: store.name,
       nuTrang: kind(d.nuTrang), nhanTron: kind(d.nhanTron), total: round3(d.nuTrang.qty + d.nhanTron.qty),
     };
-    const [old] = await sales.find({ userId: req.user.id, date, shift: d.shift });
+    const [old] = await sales.find({ userId: req.user.id, date });
     if (old) {
-      return res.json(await sales.update(old.id, { ...doc, items: null, editedAt: new Date().toISOString(), editCount: (old.editCount || 0) + 1 }));
+      return res.status(409).json({ error: `Bạn đã nộp báo cáo bán hàng ngày ${date.split('-').reverse().join('/')} (Ca ${old.shift} lúc ${old.time}). Mỗi ngày chỉ nộp 1 lần.` });
     }
     // time = when it was entered (also for an earlier day)
     res.status(201).json(await sales.insert({ ...doc, time: at.time, ...(date !== at.date && { enteredOn: at.date }), editCount: 0 }));
@@ -155,6 +156,37 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
     if (cur) await settings.update(cur.id, patch);
     else await settings.insert({ key: 'salesBonus', ...patch });
     res.json(await bonusRates());
+  });
+
+  // GET /api/admin/sales/duplicates?date=YYYY-MM-DD (default today) — admin only: staff who sent more than one sales
+  // report on the same day, from the 1st of that month to that day; newest day first.
+  r.get('/admin/sales/duplicates', [requireAuth, requireRole('admin')], async (req, res) => {
+    const date = DATE.test(req.query.date || '') ? req.query.date : nowParts().date;
+    const list = await sales.find({ date: { $gte: monthStart(date), $lte: date } });
+    const groups = new Map();
+    for (const s of list) {
+      const k = `${s.userId}|${s.date}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(s);
+    }
+    const found = [...groups.values()].filter((g) => g.length > 1).map((g) => ({
+      userId: g[0].userId, userName: g[0].userName, date: g[0].date, count: g.length,
+      total: sumTotal(g),
+      entries: g.sort(byShift).map((s) => ({
+        id: s.id, shift: s.shift, time: s.time, enteredOn: s.enteredOn || null, storeName: s.storeName, total: s.total || 0,
+        nuTrang: s.nuTrang?.qty || 0, nhanTron: s.nhanTron?.qty || 0,
+      })),
+    })).sort((a, b) => b.date.localeCompare(a.date) || a.userName.localeCompare(b.userName, 'vi'));
+    res.json({ from: monthStart(date), to: date, found });
+  });
+
+  // DELETE /api/admin/sales/:id — admin only: remove one sales report (e.g. the extra one of a day reported twice);
+  // with none left that day the staff member can send that day again.
+  r.delete('/admin/sales/:id', [requireAuth, requireRole('admin')], async (req, res) => {
+    const s = await sales.get(req.params.id);
+    if (!s) return res.status(404).json({ error: 'Không tìm thấy báo cáo bán hàng' });
+    await sales.remove(s.id);
+    res.json({ ok: true, removed: { id: s.id, userName: s.userName, date: s.date, shift: s.shift } });
   });
 
   // GET /api/admin/sales/check?date=YYYY-MM-DD (default today) — admin only: per store, what the staff reported sold

@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { CalendarIcon, ChartIcon, PencilIcon, StoreIcon, TrashIcon, UsersIcon } from '../components/icons.jsx';
 import { CounterBadge, Picker, SHIFTS, Segmented, counterColors, fmt, fmtDate, shiftLabel, useDialog } from '../components/ui.jsx';
 import Comparison from './Comparison.jsx';
+import SalesDashboard from './SalesDashboard.jsx';
 import { SALE_KINDS } from './SalesReport.jsx';
 
 const info = (title, message) => ({ title, message, actions: [{ label: 'OK', style: 'bold' }] });
@@ -41,7 +42,7 @@ export default function Admin({ onBack }) {
           </div>
           {reportView === 'list' && <Reports ask={ask} fail={fail} />}
           {reportView === 'compare' && <Comparison ask={ask} fail={fail} />}
-          {reportView === 'sales' && <Sales fail={fail} />}
+          {reportView === 'sales' && <Sales ask={ask} fail={fail} />}
         </>
       )}
       {tab === 'staff' && <Staff ask={ask} fail={fail} />}
@@ -63,7 +64,7 @@ export default function Admin({ onBack }) {
 // and the total from the 1st of that month to that day.
 const money = (n) => `${fmt(n)}đ`;
 const kindLine = (x) => SALE_KINDS.map(({ key, label }) => `${label} ${fmt(x?.[key]?.qty ?? x?.[key] ?? 0)}`).join(' · ');
-function Sales({ fail }) {
+function Sales({ ask, fail }) {
   const [date, setDate] = useState(today());
   const [data, setData] = useState(null);
   const [check, setCheck] = useState(null); // GET /admin/sales/check: staff sales vs BC008 Ca 2, per store
@@ -88,6 +89,7 @@ function Sales({ fail }) {
             <div className="stat"><span className="stat-shift">{isToday ? 'Hôm nay' : fmtDate(date)}</span><strong>{fmt(data.dayTotal)}</strong><span className="muted">Thưởng {money(data.dayBonus)}</span></div>
             <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><strong>{fmt(data.monthTotal)}</strong><span className="muted">Thưởng {money(data.monthBonus)}</span></div>
           </div>
+          <SalesDashboard data={data} date={date} isToday={isToday} />
           {check && <SalesCheck check={check} />}
           <h3 className="group-title">Nhân viên · bán trong ngày / cộng dồn tháng</h3>
           <div className="group">
@@ -123,9 +125,67 @@ function Sales({ fail }) {
               </div>
             ))}
           </div>
+          <DuplicateScan date={date} ask={ask} fail={fail} onChanged={() => {
+            load();
+            api.get(`/admin/sales/check?date=${date}`).then(setCheck).catch(fail);
+          }} />
           <BonusRates rates={data.bonusRates} fail={fail} onSaved={load} />
         </>
       )}
+    </>
+  );
+}
+
+// Staff who sent more than one sales report on a day, from the 1st of the month to the chosen day (a report a day is
+// the rule; such days are from before it)
+function DuplicateScan({ date, ask, fail, onChanged }) {
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setRes(null), [date]);
+  const scan = () => {
+    setBusy(true);
+    return api.get(`/admin/sales/duplicates?date=${date}`).then(setRes).catch(fail).finally(() => setBusy(false));
+  };
+  // delete one of the reports of a day reported twice (cannot be undone)
+  const remove = (d, e) => ask({
+    title: 'Xóa báo cáo bán hàng?',
+    message: `${d.userName} · ${fmtDate(d.date)}\nCa ${e.shift} · ${e.storeName} · nộp lúc ${e.time}\n${kindLine(e)} · tổng ${fmt(e.total)}\n\nBáo cáo bị xóa hẳn, không khôi phục được. Số của lần nộp này sẽ không còn được tính vào tổng và tiền thưởng.`,
+    actions: [{ label: 'Hủy' }, {
+      label: 'Xóa', style: 'danger', onClick: async () => {
+        try {
+          await api.del(`/admin/sales/${e.id}`);
+          await scan();
+          onChanged();
+        } catch (err) {
+          fail(err);
+        }
+      },
+    }],
+  });
+  return (
+    <>
+      <h3 className="group-title">Nộp 2 lần trong 1 ngày</h3>
+      <div className="group">
+        <button className="add-row" onClick={scan} disabled={busy}>
+          {busy ? 'Đang quét…' : `Quét từ 01/${date.slice(5, 7)} đến ${fmtDate(date).slice(0, 5)}`}
+        </button>
+        {res && !res.found.length && <p className="muted small pad">Không có nhân viên nào nộp 2 lần trong 1 ngày.</p>}
+        {res?.found.map((d) => (
+          <div key={`${d.userId}|${d.date}`} className="sale-detail dup-item">
+            <div className="sale-line"><b>{d.userName}</b><span className="d-over">{fmtDate(d.date)} · nộp {d.count} lần</span></div>
+            {d.entries.map((e) => (
+              <div key={e.id} className="dup-entry">
+                <div className="sale-line"><span>Ca {e.shift} · {e.storeName}</span><span className="muted">{e.enteredOn ? `nhập ${fmtDate(e.enteredOn).slice(0, 5)} ` : ''}{e.time}</span></div>
+                <div className="sale-line muted">
+                  <span>{kindLine(e)} · <b>{fmt(e.total)}</b></span>
+                  <button className="btn link danger-text dup-del" onClick={() => remove(d, e)}>Xóa</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      {res?.found.length > 0 && <p className="muted small sale-kind-hint">Tìm thấy {res.found.length} trường hợp. Số của các lần nộp đều đang được cộng vào tổng; xóa lần nộp thừa để chỉ còn 1 báo cáo mỗi ngày.</p>}
     </>
   );
 }
