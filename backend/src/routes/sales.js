@@ -38,6 +38,12 @@ const monthEnd = (date) => {
 const qtyOf = (s, k) => s[k]?.qty || 0;
 const sumKinds = (list) => Object.fromEntries(KINDS.map(({ key }) => [key, round3(list.reduce((t, s) => t + qtyOf(s, key), 0))]));
 const sumTotal = (list, f = (x) => x.total) => round3(list.reduce((t, x) => t + (f(x) || 0), 0));
+// items sold per day, per kind: [{ date, nuTrang, nhanTron }] for the days in `list`, oldest first (line charts)
+const dailyOf = (list) => {
+  const byDate = new Map();
+  for (const s of list) byDate.set(s.date, [...(byDate.get(s.date) || []), s]);
+  return [...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([d, l]) => ({ date: d, ...sumKinds(l) }));
+};
 
 // PMV product of the BC008 file -> kind: «Nhẫn Tròn 9999» is nhanTron, every other gold product nuTrang
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
@@ -76,6 +82,7 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
       entries: day,
       monthByKind,
       monthTotal: sumTotal(month),
+      daily: dailyOf(month), // per day of that month up to `to`, for the line chart
       // thưởng bán hàng (đồng): that day, and the month up to `to`
       bonus: { rates, day: bonusOf(sumKinds(day), rates), month: bonusOf(monthByKind, rates) },
     });
@@ -107,8 +114,8 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
 
   // ---- admin / AI agents (read-only) ----
   // GET /api/admin/sales?date=YYYY-MM-DD (default today): per staff member, what they sold that day (per shift, kind and
-  // contract numbers) and their total from the 1st of that month to that day. Active staff who sold nothing are
-  // listed with 0.
+  // contract numbers) and their total from the 1st of that month to that day, with daily = [{ date, nuTrang, nhanTron }]
+  // for each day of the month so far that they reported. Active staff who sold nothing are listed with 0.
   r.get('/admin/sales', adminOrAiKey, async (req, res) => {
     const date = DATE.test(req.query.date || '') ? req.query.date : nowParts().date;
     const [list, rates] = await Promise.all([sales.find({ date: { $gte: monthStart(date), $lte: date } }), bonusRates()]);
@@ -134,7 +141,7 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
     const out = [...rows.values()]
       .map(({ monthList, dayList, ...x }) => {
         const monthByKind = sumKinds(monthList);
-        return { ...x, day: round3(x.day), month: round3(x.month), monthByKind, entries: x.entries.sort(byShift),
+        return { ...x, day: round3(x.day), month: round3(x.month), monthByKind, daily: dailyOf(monthList), entries: x.entries.sort(byShift),
           dayBonus: bonusOf(sumKinds(dayList), rates), monthBonus: bonusOf(monthByKind, rates) };
       })
       .sort((a, b) => b.day - a.day || b.month - a.month || a.userName.localeCompare(b.userName, 'vi'));

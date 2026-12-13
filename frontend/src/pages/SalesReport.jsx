@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { CheckIcon } from '../components/icons.jsx';
 import { Picker, Row, Segmented, fmt, fmtDate, useDialog } from '../components/ui.jsx';
+import SalesTrend from './SalesTrend.jsx';
 
 // Selling happens in Ca 1 or Ca 2 (the "Giao ca 1-2" of Báo cáo hàng thực tế is a stock count, not a shift)
 const SALE_SHIFTS = [{ value: 1, label: 'Ca 1' }, { value: 2, label: 'Ca 2' }];
@@ -250,6 +251,7 @@ export default function SalesReport({ user, onBack }) {
               <b>{fmt(mine.monthTotal)}</b>
             </div>
           </div>
+          {mine.daily && <SalesTrend rows={[{ userId: 'me', userName: 'Bạn', daily: mine.daily }]} date={mine.to} pick={false} />}
 
           {mine.bonus && (
             <>

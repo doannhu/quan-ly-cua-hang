@@ -603,3 +603,25 @@ button.sale-kind { width: 100%; text-align: left; }
 .dup-item + .dup-item { border-top: 0.5px solid var(--sep); }
 .dup-entry { margin-top: 6px; }
 .dup-del { padding: 2px 6px; flex: none; }
+
+/* Admin: số hàng bán theo ngày (line chart) */
+.trend-body { padding: 10px 12px 8px; }
+.trend-tip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-height: 44px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.trend-day { width: 100%; font-weight: 600; }
+.trend-val { display: inline-flex; align-items: center; gap: 6px; }
+.trend-val i, .trend-legend i { width: 12px; height: 3px; border-radius: 2px; flex: none; }
+.trend-svg { display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: crosshair; }
+.trend-grid { stroke: var(--sep); stroke-width: 1; }
+.trend-axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.trend-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.trend-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-dot { stroke: var(--card); stroke-width: 2; }
+.trend-legend { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
+.trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.trend-hint { margin: 6px 0 0; }
+.trend-table { padding: 10px 16px; font-size: 14px; }
+.trend-table summary { color: var(--blue); cursor: pointer; }
+.trend-table table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.trend-table th { font-weight: 400; color: var(--muted); font-size: 12px; text-align: right; padding: 4px 0; }
+.trend-table td { text-align: right; padding: 5px 0; border-top: 0.5px solid var(--sep); }
+.trend-table th:first-child, .trend-table td:first-child { text-align: left; }

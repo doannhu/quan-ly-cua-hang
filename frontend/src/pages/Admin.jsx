@@ -4,6 +4,7 @@ import { CalendarIcon, ChartIcon, PencilIcon, StoreIcon, TrashIcon, UsersIcon } 
 import { CounterBadge, Picker, SHIFTS, Segmented, counterColors, fmt, fmtDate, shiftLabel, useDialog } from '../components/ui.jsx';
 import Comparison from './Comparison.jsx';
 import SalesDashboard from './SalesDashboard.jsx';
+import SalesTrend from './SalesTrend.jsx';
 import { SALE_KINDS } from './SalesReport.jsx';
 
 const info = (title, message) => ({ title, message, actions: [{ label: 'OK', style: 'bold' }] });
@@ -90,6 +91,7 @@ function Sales({ ask, fail }) {
             <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><strong>{fmt(data.monthTotal)}</strong><span className="muted">Thưởng {money(data.monthBonus)}</span></div>
           </div>
           <SalesDashboard data={data} date={date} isToday={isToday} />
+          <SalesTrend rows={data.rows} date={date} />
           {check && <SalesCheck check={check} />}
           <h3 className="group-title">Nhân viên · bán trong ngày / cộng dồn tháng</h3>
           <div className="group">
