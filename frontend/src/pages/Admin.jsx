@@ -64,7 +64,10 @@ export default function Admin({ onBack }) {
 // Per staff member: nữ trang + nhẫn tròn 9999 sold on the chosen day (tap to see per shift, kind and contract numbers)
 // and the total from the 1st of that month to that day.
 const money = (n) => `${fmt(n)}đ`;
-const kindLine = (x) => SALE_KINDS.map(({ key, label }) => `${label} ${fmt(x?.[key]?.qty ?? x?.[key] ?? 0)}`).join(' · ');
+// "Nữ trang 12 món · Nhẫn tròn 9999 5,2 chỉ" for { nuTrang, nhanTron } (numbers or { qty })
+const kindLine = (x) => SALE_KINDS.map(({ key, label, unit }) => `${label} ${fmt(x?.[key]?.qty ?? x?.[key] ?? 0)} ${unit}`).join(' · ');
+// one staff member's day per kind, from the day's entries
+const dayKinds = (u) => Object.fromEntries(SALE_KINDS.map(({ key }) => [key, Math.round(u.entries.reduce((t, e) => t + (e[key]?.qty || 0), 0) * 1000) / 1000]));
 // all staff added up per kind: nữ trang (món) and nhẫn tròn 9999 (chỉ); pick(u) gives one staff member's { nuTrang, nhanTron }
 const kindTotal = (rows, pick) => Object.fromEntries(['nuTrang', 'nhanTron'].map((k) => [k, Math.round(rows.reduce((t, u) => t + (pick(u)?.[k] || 0), 0) * 1000) / 1000]));
 const KindTotal = ({ k }) => (
@@ -98,6 +101,7 @@ function Sales({ ask, fail }) {
           <SalesDashboard data={data} date={date} isToday={isToday} />
           <SalesTrend rows={data.rows} date={date} />
           {check && <SalesCheck check={check} />}
+          <DuplicateContracts rows={data.rows} date={date} />
           <h3 className="group-title">Nhân viên · bán trong ngày / cộng dồn tháng</h3>
           <div className="group">
             {!data.rows.length && <p className="muted center pad">Chưa có nhân viên</p>}
@@ -107,7 +111,9 @@ function Sales({ ask, fail }) {
                   onClick={() => setOpen(open === u.userId ? null : u.userId)}>
                   <span className="row-label">{u.userName}</span>
                   <span className="sale-nums">
-                    <b className={u.entries.length ? '' : 'muted'}>{fmt(u.day)}/{fmt(u.month)}</b>
+                    {SALE_KINDS.map(({ key, unit }) => (
+                      <span key={key} className={`sale-kind-nums${u.entries.length ? '' : ' muted'}`}><b>{fmt(dayKinds(u)[key])}/{fmt(u.monthByKind?.[key])}</b> {unit}</span>
+                    ))}
                     <span className="muted small">{money(u.dayBonus)}/{money(u.monthBonus)}</span>
                   </span>
                 </button>
@@ -116,9 +122,9 @@ function Sales({ ask, fail }) {
                     {u.entries.map((e) => (
                       <div key={e.id} className="sale-entry">
                         <div className="sale-line"><b>Ca {e.shift} · {e.storeName}</b><span className="muted">{e.enteredOn ? `nhập ${fmtDate(e.enteredOn).slice(0, 5)} ` : ''}{e.time}{e.editCount > 0 ? ` · sửa ${e.editCount} lần` : ''}</span></div>
-                        {SALE_KINDS.map(({ key, label }) => (
+                        {SALE_KINDS.map(({ key, label, unit }) => (
                           <div key={key}>
-                            <div className="sale-line"><span>{label}</span><b>{fmt(e[key].qty)}</b></div>
+                            <div className="sale-line"><span>{label}</span><b>{fmt(e[key].qty)} {unit}</b></div>
                             {e[key].contracts.length > 0 && <div className="muted sale-contracts">HĐ: {e[key].contracts.join(', ')}</div>}
                           </div>
                         ))}
@@ -156,7 +162,7 @@ function DuplicateScan({ date, ask, fail, onChanged }) {
   // delete one of the reports of a day reported twice (cannot be undone)
   const remove = (d, e) => ask({
     title: 'Xóa báo cáo bán hàng?',
-    message: `${d.userName} · ${fmtDate(d.date)}\nCa ${e.shift} · ${e.storeName} · nộp lúc ${e.time}\n${kindLine(e)} · tổng ${fmt(e.total)}\n\nBáo cáo bị xóa hẳn, không khôi phục được. Số của lần nộp này sẽ không còn được tính vào tổng và tiền thưởng.`,
+    message: `${d.userName} · ${fmtDate(d.date)}\nCa ${e.shift} · ${e.storeName} · nộp lúc ${e.time}\n${kindLine(e)}\n\nBáo cáo bị xóa hẳn, không khôi phục được. Số của lần nộp này sẽ không còn được tính vào tổng và tiền thưởng.`,
     actions: [{ label: 'Hủy' }, {
       label: 'Xóa', style: 'danger', onClick: async () => {
         try {
@@ -184,7 +190,7 @@ function DuplicateScan({ date, ask, fail, onChanged }) {
               <div key={e.id} className="dup-entry">
                 <div className="sale-line"><span>Ca {e.shift} · {e.storeName}</span><span className="muted">{e.enteredOn ? `nhập ${fmtDate(e.enteredOn).slice(0, 5)} ` : ''}{e.time}</span></div>
                 <div className="sale-line muted">
-                  <span>{kindLine(e)} · <b>{fmt(e.total)}</b></span>
+                  <span>{kindLine(e)}</span>
                   <button className="btn link danger-text dup-del" onClick={() => remove(d, e)}>Xóa</button>
                 </div>
               </div>
@@ -216,13 +222,13 @@ function BonusRates({ rates, fail, onSaved }) {
   };
   return (
     <>
-      <h3 className="group-title">Thưởng bán hàng · mỗi sản phẩm</h3>
+      <h3 className="group-title">Thưởng bán hàng · mỗi món nữ trang / mỗi chỉ nhẫn tròn</h3>
       <div className="group">
-        {SALE_KINDS.map(({ key, label }) => (
+        {SALE_KINDS.map(({ key, label, unit }) => (
           <label key={key} className="row sale-qty">
-            <span className="row-label">{label}</span>
+            <span className="row-label">{label} <span className="muted small">/ {unit}</span></span>
             {form ? (
-              <input inputMode="numeric" aria-label={`Thưởng mỗi ${label}`} value={form[key] ? fmt(form[key]) : ''} placeholder="0"
+              <input inputMode="numeric" aria-label={`Thưởng mỗi ${unit} ${label}`} value={form[key] ? fmt(form[key]) : ''} placeholder="0"
                 onChange={(e) => setForm({ ...form, [key]: digits(e.target.value) })} />
             ) : <b>{money(rates[key])}</b>}
           </label>
@@ -245,7 +251,54 @@ function BonusRates({ rates, fail, onSaved }) {
 
 // Đủ / thiếu of the day's sales (admin only): per store and kind, what the staff reported sold (Ca 1 + Ca 2) against
 // Bán lẻ + Bán sỉ in the BC008 uploaded for Ca 2 (So sánh tồn). Thiếu = staff reported fewer items than the system.
-const saleDiff = (d) => (d === 0 ? 'Đủ' : d < 0 ? `Thiếu ${fmt(-d)}` : `Dư ${fmt(d)}`);
+const saleDiff = (d, unit = '') => (d === 0 ? 'Đủ' : `${d < 0 ? 'Thiếu' : 'Dư'} ${fmt(Math.abs(d))}${unit ? ` ${unit}` : ''}`);
+// Hóa đơn ghi trùng: a contract number (số hóa đơn) written on the chosen day at the same store by 2 or more staff, or
+// twice in the same kind (any shift), with who wrote it each time. Built from the day's entries of GET /admin/sales.
+function DuplicateContracts({ rows, date }) {
+  const byStore = new Map(); // storeName -> Map(contract -> [{ userName, kind, shift, time }])
+  for (const u of rows) {
+    for (const e of u.entries) {
+      const store = byStore.get(e.storeName) || new Map();
+      byStore.set(e.storeName, store);
+      for (const { key, label } of SALE_KINDS) {
+        for (const c of e[key]?.contracts || []) {
+          store.set(c, [...(store.get(c) || []), { userId: u.userId, userName: u.userName, key, kind: label, shift: e.shift, time: e.time }]);
+        }
+      }
+    }
+  }
+  // trùng = written by 2 or more staff, or twice in the same kind; one person with it once in nữ trang and once in
+  // nhẫn tròn 9999 is one invoice with both kinds, not a duplicate
+  const isDup = (w) => new Set(w.map((x) => x.userId)).size > 1 || SALE_KINDS.some(({ key }) => w.filter((x) => x.key === key).length > 1);
+  const found = [...byStore].flatMap(([storeName, m]) => [...m].filter(([, w]) => isDup(w))
+    .map(([contract, who]) => ({ storeName, contract, who, people: new Set(who.map((x) => x.userName)).size })))
+    .sort((a, b) => a.storeName.localeCompare(b.storeName, 'vi') || a.contract.localeCompare(b.contract, 'vi', { numeric: true }));
+  return (
+    <>
+      <h3 className="group-title">Hóa đơn ghi trùng trong ngày</h3>
+      <div className="group">
+        {!found.length ? (
+          <p className="muted small dup-none">Không có số hóa đơn nào ghi trùng ngày {fmtDate(date).slice(0, 5)}.</p>
+        ) : found.map((f) => (
+          <div key={`${f.storeName}|${f.contract}`} className="sale-detail dup-item dup-contract">
+            <div className="sale-line">
+              <b>Số HĐ {f.contract}</b>
+              <span className="d-over">ghi {f.who.length} lần{f.people > 1 ? ` · ${f.people} người` : ' · cùng 1 người'}</span>
+            </div>
+            <div className="muted small">{f.storeName}</div>
+            <ul className="dup-who">
+              {f.who.map((w, i) => (
+                <li key={i}><b>{w.userName}</b><span className="muted"> · {w.kind} · {shiftLabel(w.shift)}{w.time ? ` lúc ${w.time}` : ''}</span></li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {found.length > 0 && <p className="muted small dup-none">Kiểm tra hóa đơn trong BC008 để biết ai thật sự bán, rồi nhắc nhân viên ghi đúng.</p>}
+      </div>
+    </>
+  );
+}
+
 const saleCls = (d) => (d === 0 ? 'd-ok' : d < 0 ? 'd-short' : 'd-over');
 function SalesCheck({ check }) {
   const [open, setOpen] = useState({}); // { [storeId|kind]: the kind's products in the file are listed }
@@ -253,7 +306,6 @@ function SalesCheck({ check }) {
     return <p className="muted small sale-check-empty">Chưa có số bán hay file BC008 Ca 2 nào cho ngày {fmtDate(check.date)}.</p>;
   }
   return check.stores.map((st) => {
-    const t = st.totals;
     return (
       <div key={st.storeId}>
         <h3 className="group-title">Kiểm tra bán hàng · {st.storeName}</h3>
@@ -265,13 +317,6 @@ function SalesCheck({ check }) {
             </p>
           ) : (
             <>
-              <div className="row sale-check-total">
-                <span className="sale-check-nums">
-                  <span>Hệ thống bán <b>{fmt(t.system)}</b></span>
-                  <span>Nhân viên báo <b>{fmt(t.reported)}</b></span>
-                </span>
-                <b className={`sale-check-diff ${saleCls(t.diff)}`}>{saleDiff(t.diff)}</b>
-              </div>
               <p className="muted small sale-check-note">
                 BC008 Ca 2: {st.snapshot.name}
                 {st.snapshot.fromDate && st.snapshot.fromDate !== st.snapshot.toDate ? ` · file gồm nhiều ngày (${fmtDate(st.snapshot.fromDate)}–${fmtDate(st.snapshot.toDate)})` : ''}
@@ -279,21 +324,28 @@ function SalesCheck({ check }) {
               </p>
               {st.kinds.map((k) => {
                 const id = `${st.storeId}|${k.key}`;
+                const unit = k.unit || (k.key === 'nhanTron' ? 'chỉ' : 'món');
                 return (
                   <div key={k.key}>
-                    <button className={`cmp-item sale-kind ${k.diff < 0 ? 's-short' : k.diff > 0 ? 's-over' : ''}`} aria-expanded={!!open[id]}
+                    <button className={`cmp-item sale-kind ${k.diff == null ? '' : k.diff < 0 ? 's-short' : k.diff > 0 ? 's-over' : ''}`} aria-expanded={!!open[id]}
                       onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>
                       <span className="cmp-main">
                         <span className="cmp-pmv">{k.label}</span>
-                        <span className="cmp-nums">HT <b>{fmt(k.system)}</b> · NV <b>{fmt(k.reported)}</b> · {st.contracts[k.key]} số HĐ</span>
+                        <span className="cmp-nums">HT <b>{k.system == null ? '?' : fmt(k.system)}</b> · NV <b>{fmt(k.reported)}</b> {unit} · {st.contracts[k.key]} số HĐ</span>
                       </span>
-                      <span className="cmp-side"><b className={`cmp-diff ${saleCls(k.diff)}`}>{saleDiff(k.diff)}</b></span>
+                      <span className="cmp-side">{k.diff == null ? <b className="cmp-diff muted">—</b> : <b className={`cmp-diff ${saleCls(k.diff)}`}>{saleDiff(k.diff, unit)}</b>}</span>
                     </button>
+                    {k.needsReupload && (
+                      <p className="small sale-check-note d-over">File BC008 này tải lên trước khi app đọc trọng lượng bán. Tải lại file Ca 2 ở «So sánh tồn» để so số chỉ.</p>
+                    )}
                     {open[id] && (
                       <div className="sale-detail">
                         {!k.products.length && <span className="muted">Không có sản phẩm bán trong file</span>}
                         {k.products.map((p) => (
-                          <div key={p.name} className="sale-line"><span className="muted">{p.name}</span><span>{fmt(p.qty)}</span></div>
+                          <div key={p.name} className="sale-line">
+                            <span className="muted">{p.name}</span>
+                            <span>{k.key === 'nhanTron' ? `${fmt(p.qty)} món · ${p.weight == null ? '?' : fmt(p.weight)} chỉ` : `${fmt(p.qty)} món`}</span>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -301,9 +353,6 @@ function SalesCheck({ check }) {
                 );
               })}
             </>
-          )}
-          {st.duplicateContracts.length > 0 && (
-            <p className="small sale-check-note d-over">Số hóa đơn ghi trùng trong ngày: {st.duplicateContracts.join(', ')}</p>
           )}
         </div>
       </div>

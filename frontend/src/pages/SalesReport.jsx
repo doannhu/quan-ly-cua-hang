@@ -6,11 +6,14 @@ import SalesTrend from './SalesTrend.jsx';
 
 // Selling happens in Ca 1 or Ca 2 (the "Giao ca 1-2" of Báo cáo hàng thực tế is a stock count, not a shift)
 const SALE_SHIFTS = [{ value: 1, label: 'Ca 1' }, { value: 2, label: 'Ca 2' }];
-// the two kinds staff enter: Nhẫn tròn 9999, and nữ trang = every other kind of gold
+// the two kinds staff enter: nữ trang = every other kind of gold, counted in items (món); Nhẫn tròn 9999 counted by
+// weight in chỉ (may be a decimal, e.g. 5.2). The two units are never added together.
 export const SALE_KINDS = [
-  { key: 'nuTrang', label: 'Nữ trang', hint: 'Tất cả các loại vàng, trừ nhẫn tròn 9999' },
-  { key: 'nhanTron', label: 'Nhẫn tròn 9999', decimal: true }, // may be a decimal, e.g. 5.2
+  { key: 'nuTrang', label: 'Nữ trang', unit: 'món', qtyLabel: 'Số món đã bán', hint: 'Tất cả các loại vàng, trừ nhẫn tròn 9999 · tính theo số món' },
+  { key: 'nhanTron', label: 'Nhẫn tròn 9999', unit: 'chỉ', qtyLabel: 'Số chỉ đã bán', hint: 'Tính theo trọng lượng (chỉ), ví dụ 5.2', decimal: true },
 ];
+// "12 món · 5,2 chỉ" for { nuTrang, nhanTron } (numbers or { qty })
+export const kindAmounts = (x) => SALE_KINDS.map(({ key, unit }) => `${fmt(x?.[key]?.qty ?? x?.[key] ?? 0)} ${unit}`).join(' · ');
 const defaultShift = () => (new Date().getHours() < 14 ? 1 : 2);
 const info = (title, message) => ({ title, message, actions: [{ label: 'OK', style: 'bold' }] });
 let seq = 0;
@@ -38,8 +41,8 @@ const localToday = () => {
 };
 const dm = (iso) => fmtDate(iso).slice(0, 5); // "06/12"
 
-// Báo cáo bán hàng (staff): per day (picked from the calendar, today by default) the number of nữ trang and of nhẫn
-// tròn 9999 sold, each with its invoice numbers. One report per day (Ca 1 or Ca 2), sent once: a day already reported
+// Báo cáo bán hàng (staff): per day (picked from the calendar, today by default) the nữ trang sold (món) and the nhẫn
+// tròn 9999 sold (chỉ), each with its invoice numbers. One report per day (Ca 1 or Ca 2), sent once: a day already reported
 // shows what was sent, read-only. Below: the month so far and the bonus.
 export default function SalesReport({ user, onBack }) {
   const [dialog, ask] = useDialog();
@@ -67,7 +70,7 @@ export default function SalesReport({ user, onBack }) {
   useEffect(() => { setForm(emptyForm()); }, [date]);
 
   const store = catalog?.find((s) => s.id === storeId);
-  const total = round3(SALE_KINDS.reduce((t, { key }) => t + qtyOf(form[key]), 0));
+  const formAmounts = Object.fromEntries(SALE_KINDS.map(({ key }) => [key, qtyOf(form[key])]));
   const pickStore = (id) => {
     setStoreId(id);
     localStorage.setItem('lastStore', id);
@@ -88,7 +91,7 @@ export default function SalesReport({ user, onBack }) {
       const list = contractsOf(form[key]);
       const dup = list.find((c, i) => list.indexOf(c) !== i);
       if (dup) return `${label}: số hóa đơn «${dup}» ghi 2 lần`;
-      if (list.length && !qtyOf(form[key])) return `${label}: có số hóa đơn nhưng chưa nhập số lượng`;
+      if (list.length && !qtyOf(form[key])) return `${label}: có số hóa đơn nhưng chưa nhập ${key === 'nhanTron' ? 'số chỉ' : 'số món'}`;
     }
     return '';
   })();
@@ -109,13 +112,13 @@ export default function SalesReport({ user, onBack }) {
   };
   const confirm = () => {
     if (problem) return ask(info('Chưa đủ thông tin', problem));
-    const lines = SALE_KINDS.map(({ key, label }) => {
+    const lines = SALE_KINDS.map(({ key, label, unit }) => {
       const list = contractsOf(form[key]);
-      return `• ${label}: ${fmt(qtyOf(form[key]))}${list.length ? `\n   HĐ: ${list.join(', ')}` : ''}`;
+      return `• ${label}: ${fmt(qtyOf(form[key]))} ${unit}${list.length ? `\n   HĐ: ${list.join(', ')}` : ''}`;
     }).join('\n');
     ask({
       title: 'Nộp số bán',
-      message: `${fmtDate(date)} · ${store.name} · Ca ${shift}\n${lines}\nTổng: ${fmt(total)}\n\nMỗi ngày chỉ nộp 1 lần, nộp rồi không sửa được.`,
+      message: `${fmtDate(date)} · ${store.name} · Ca ${shift}\n${lines}\n\nMỗi ngày chỉ nộp 1 lần, nộp rồi không sửa được.`,
       actions: [{ label: 'Hủy' }, { label: 'Nộp', style: 'bold', onClick: submit }],
     });
   };
@@ -127,16 +130,15 @@ export default function SalesReport({ user, onBack }) {
         <h1 className="center">Đã nộp số bán</h1>
         <p className="muted center">{fmtDate(done.date)} · {done.storeName} · Ca {done.shift}</p>
         <div className="group">
-          {SALE_KINDS.map(({ key, label }) => (
+          {SALE_KINDS.map(({ key, label, unit }) => (
             <div key={key} className="row sale-done-row">
               <span className="row-label">
                 {label}
                 {done[key].contracts.length > 0 && <span className="muted small sale-contracts">HĐ: {done[key].contracts.join(', ')}</span>}
               </span>
-              <b>{fmt(done[key].qty)}</b>
+              <b>{fmt(done[key].qty)} {unit}</b>
             </div>
           ))}
-          <div className="row"><b>Tổng ca</b><b>{fmt(done.total)}</b></div>
         </div>
         <button className="btn primary block" onClick={() => setDone(null)}>Xem báo cáo bán hàng</button>
         <button className="btn link block" onClick={onBack}>Về trang chủ</button>
@@ -182,16 +184,15 @@ export default function SalesReport({ user, onBack }) {
                 <b>Ca {e.shift} · {e.storeName}</b>
                 <span className="muted small">{e.enteredOn ? `nhập ${dm(e.enteredOn)} ` : ''}{e.time}</span>
               </div>
-              {SALE_KINDS.map(({ key, label }) => (
+              {SALE_KINDS.map(({ key, label, unit }) => (
                 <div key={key} className="row sale-done-row">
                   <span className="row-label">
                     {label}
                     {e[key]?.contracts?.length > 0 && <span className="muted small sale-contracts">HĐ: {e[key].contracts.join(', ')}</span>}
                   </span>
-                  <b>{fmt(e[key]?.qty || 0)}</b>
+                  <b>{fmt(e[key]?.qty || 0)} {unit}</b>
                 </div>
               ))}
-              <div className="row"><b>Tổng</b><b>{fmt(e.total)}</b></div>
             </div>
           ))}
         </>
@@ -204,7 +205,7 @@ export default function SalesReport({ user, onBack }) {
         </div>
       )}
 
-      {mine && !sent.length && SALE_KINDS.map(({ key, label, hint, decimal }) => {
+      {mine && !sent.length && SALE_KINDS.map(({ key, label, hint, decimal, unit, qtyLabel }) => {
         const k = form[key];
         return (
           <section key={key}>
@@ -212,9 +213,12 @@ export default function SalesReport({ user, onBack }) {
             {hint && <p className="muted small sale-kind-hint">{hint}</p>}
             <div className="group">
               <label className="row sale-qty">
-                <span className="row-label">Số lượng đã bán</span>
-                <input inputMode={decimal ? 'decimal' : 'numeric'} placeholder={decimal ? '0.0' : '0'} aria-label={`Số lượng ${label}`} value={k.qty}
-                  onChange={(e) => patchKind(key, (x) => ({ ...x, qty: cleanQty(e.target.value, decimal) }))} />
+                <span className="row-label">{qtyLabel}</span>
+                <span className="sale-qty-input">
+                  <input inputMode={decimal ? 'decimal' : 'numeric'} placeholder={decimal ? '0.0' : '0'} aria-label={`${qtyLabel} ${label}`} value={k.qty}
+                    onChange={(e) => patchKind(key, (x) => ({ ...x, qty: cleanQty(e.target.value, decimal) }))} />
+                  <span className="muted sale-unit">{unit}</span>
+                </span>
               </label>
               <div className="group-title sale-contract-title">Số hóa đơn</div>
               {k.contracts.map((c, i) => (
@@ -240,16 +244,12 @@ export default function SalesReport({ user, onBack }) {
         <>
           <h3 className="group-title">Tháng {Number(month)} · từ 01/{month} đến {mine.to === mine.today ? 'hôm nay' : dm(mine.to)}</h3>
           <div className="group">
-            {SALE_KINDS.map(({ key, label }) => (
-              <div key={key} className="row sale-sub">
+            {SALE_KINDS.map(({ key, label, unit }) => (
+              <div key={key} className="row">
                 <span className="row-label">{label}</span>
-                <span>{fmt(mine.monthByKind[key])}</span>
+                <b>{fmt(mine.monthByKind[key])} {unit}</b>
               </div>
             ))}
-            <div className="row">
-              <b>Tổng bán tháng đến {dm(mine.to)}</b>
-              <b>{fmt(mine.monthTotal)}</b>
-            </div>
           </div>
           {mine.daily && <SalesTrend rows={[{ userId: 'me', userName: 'Bạn', daily: mine.daily }]} date={mine.to} pick={false} />}
 
@@ -267,7 +267,7 @@ export default function SalesReport({ user, onBack }) {
                 </div>
               </div>
               <p className="muted small sale-kind-hint">
-                Mỗi sản phẩm: {SALE_KINDS.map(({ key, label }) => `${label} ${fmt(mine.bonus.rates[key])}đ`).join(' · ')}
+                Mức thưởng: {SALE_KINDS.map(({ key, label, unit }) => `${label} ${fmt(mine.bonus.rates[key])}đ/${unit}`).join(' · ')}
               </p>
             </>
           )}
@@ -278,7 +278,7 @@ export default function SalesReport({ user, onBack }) {
         <div className="total-bar">
           <div>
             <span className="muted">{isToday ? '' : `${dm(date)} · `}Tổng bán Ca {shift}</span>
-            <strong>{fmt(total)}</strong>
+            <strong className="sale-total-amounts">{kindAmounts(formAmounts)}</strong>
           </div>
           <button className="btn primary" disabled={busy} onClick={confirm}>
             {busy ? 'Đang nộp…' : 'Nộp số bán'}

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Segmented, fmt, fmtDate } from '../components/ui.jsx';
 
-// Admin sales dashboard (from GET /admin/sales): staff ranked by items sold, most first, ★ on the top 3, and a pie of
-// each staff member's share of the items sold. The pie shows the top 5 and folds the rest into "Khác" so it keeps
+// Admin sales dashboard (from GET /admin/sales): staff ranked by their sales bonus (thưởng bán hàng), most first, ★ on
+// the top 3, and a pie of each staff member's share of the bonus. Nữ trang (món) and nhẫn tròn 9999 (chỉ) are different
+// units, so the bonus (món × rate + chỉ × rate, rates set by the admin) is what puts them on one scale. The pie shows the top 5 and folds the rest into "Khác" so it keeps
 // at most 6 colours; the ranked list beside it carries every name and figure.
 const PIE_SLOTS = 5;
 const pct = (v, all) => (all ? Math.round((v / all) * 1000) / 10 : 0);
@@ -19,7 +20,7 @@ function slicePath(cx, cy, r, a0, a1) {
 export default function SalesDashboard({ data, date, isToday }) {
   const [period, setPeriod] = useState('month'); // day | month
   const [hover, setHover] = useState(null); // index of the pie slice under the pointer / last tapped
-  const value = (u) => (period === 'day' ? u.day : u.month);
+  const value = (u) => (period === 'day' ? u.dayBonus : u.monthBonus) || 0; // đồng
   // per kind for the period: nữ trang (món) and nhẫn tròn 9999 (chỉ) shown apart in the ranking
   const kinds = (u) => (period === 'day' ? u.daily?.find((d) => d.date === date) : u.monthByKind) || { nuTrang: 0, nhanTron: 0 };
   const ranked = data.rows.filter((u) => value(u) > 0).sort((a, b) => value(b) - value(a) || a.userName.localeCompare(b.userName, 'vi'));
@@ -31,6 +32,7 @@ export default function SalesDashboard({ data, date, isToday }) {
     return { nuTrang: r3(list.reduce((t, u) => t + (kinds(u).nuTrang || 0), 0)), nhanTron: r3(list.reduce((t, u) => t + (kinds(u).nhanTron || 0), 0)) };
   };
   const kindText = (k) => `${fmt(k.nuTrang)} món & ${fmt(k.nhanTron)} chỉ`;
+  const money = (n) => `${fmt(n)}đ`;
   const slices = ranked.slice(0, PIE_SLOTS).map((u, i) => ({ key: u.userId, name: u.userName, value: value(u), kinds: kindSum([u]), color: `var(--series-${i + 1})` }));
   const rest = ranked.slice(PIE_SLOTS);
   if (rest.length) {
@@ -47,7 +49,7 @@ export default function SalesDashboard({ data, date, isToday }) {
 
   return (
     <>
-      <h3 className="group-title">Xếp hạng bán hàng</h3>
+      <h3 className="group-title">Xếp hạng bán hàng · theo thưởng</h3>
       <div className="view-switch">
         <Segmented options={[{ value: 'day', label: `Ngày ${fmtDate(date).slice(0, 5)}` }, { value: 'month', label: `Tháng đến ${fmtDate(date).slice(0, 5)}` }]}
           value={period} onChange={(v) => { setPeriod(v); setHover(null); }} />
@@ -58,7 +60,7 @@ export default function SalesDashboard({ data, date, isToday }) {
         <>
           <div className="group dash-pie">
             <svg viewBox="0 0 160 160" width="160" height="160" role="img"
-              aria-label={`Tỉ lệ hàng bán của từng nhân viên: ${arcs.map((s) => `${s.name} ${kindText(s.kinds)}, ${fmtPct(s.pct)}`).join('; ')}`}
+              aria-label={`Tỉ lệ thưởng bán hàng của từng nhân viên: ${arcs.map((s) => `${s.name} ${kindText(s.kinds)}, thưởng ${money(s.value)}, ${fmtPct(s.pct)}`).join('; ')}`}
               onMouseLeave={() => setHover(null)}>
               {arcs.length === 1 ? (
                 <circle cx="80" cy="80" r="72" fill={arcs[0].color} onMouseEnter={() => setHover(0)} onClick={() => setHover(0)} />
@@ -70,9 +72,9 @@ export default function SalesDashboard({ data, date, isToday }) {
             <div className="dash-pie-side">
               <div className="dash-pie-tip" aria-live="polite">
                 {shown ? (
-                  <><b>{shown.name}</b><span>{kindText(shown.kinds)} · {fmtPct(shown.pct)}</span></>
+                  <><b>{shown.name}</b><span>{kindText(shown.kinds)}</span><span>Thưởng {money(shown.value)} · {fmtPct(shown.pct)}</span></>
                 ) : (
-                  <><b>{kindText(kindSum(ranked))}</b><span className="muted">Tất cả nhân viên · {period === 'day' ? `Ngày ${dayText}` : `Từ 01 đến ${fmtDate(date).slice(0, 5)}`}</span></>
+                  <><b>{kindText(kindSum(ranked))}</b><span>Thưởng {money(all)}</span><span className="muted">Tất cả nhân viên · {period === 'day' ? `Ngày ${dayText}` : `Từ 01 đến ${fmtDate(date).slice(0, 5)}`}</span></>
                 )}
               </div>
               <ul className="dash-legend">
@@ -101,7 +103,10 @@ export default function SalesDashboard({ data, date, isToday }) {
                     <span>Nhẫn tròn 9999 <b>{fmt(kinds(u).nhanTron)}</b> chỉ</span>
                   </span>
                 </span>
-                <span className="dash-val muted small">{fmtPct(pct(value(u), all))}</span>
+                <span className="dash-val">
+                  <b>{money(value(u))}</b>
+                  <span className="muted small">{fmtPct(pct(value(u), all))}</span>
+                </span>
               </div>
             ))}
           </div>

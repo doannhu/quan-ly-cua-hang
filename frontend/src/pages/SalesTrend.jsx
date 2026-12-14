@@ -7,8 +7,8 @@ import { Picker, fmt, fmtDate } from '../components/ui.jsx';
 // the chart takes the card's width, the readout sits above the plot (a finger on the plot would cover a floating
 // tooltip), and dragging sideways moves the crosshair while scrolling up/down still scrolls the page.
 const LINES = [
-  { key: 'nuTrang', label: 'Nữ trang', color: 'var(--series-1)' },
-  { key: 'nhanTron', label: 'Nhẫn tròn 9999', color: 'var(--series-2)' },
+  { key: 'nuTrang', label: 'Nữ trang', unit: 'món', color: 'var(--series-1)' },
+  { key: 'nhanTron', label: 'Nhẫn tròn 9999', unit: 'chỉ', color: 'var(--series-2)' },
 ];
 const H = 190;
 const PAD = { top: 10, right: 12, bottom: 22, left: 30 };
@@ -85,11 +85,11 @@ export default function SalesTrend({ rows, date, pick = true }) {
           <div className="trend-tip" aria-live="polite">
             <span className="trend-day">Ngày {dayLabel(cur)}</span>
             {LINES.map((l) => (
-              <span key={l.key} className="trend-val"><i style={{ background: l.color }} />{l.label} <b>{fmt(at[l.key])}</b></span>
+              <span key={l.key} className="trend-val"><i style={{ background: l.color }} />{l.label} <b>{fmt(at[l.key])}</b> {l.unit}</span>
             ))}
           </div>
           <svg className="trend-svg" width={w} height={H} viewBox={`0 0 ${w} ${H}`} role="img"
-            aria-label={`Số hàng bán theo ngày của ${whoName}, từ 01 đến ${fmtDate(date).slice(0, 5)}: ${LINES.map((l) => `${l.label} tổng ${fmt(totals[l.key])}`).join(', ')}`}
+            aria-label={`Số hàng bán theo ngày của ${whoName}, từ 01 đến ${fmtDate(date).slice(0, 5)}: ${LINES.map((l) => `${l.label} tổng ${fmt(totals[l.key])} ${l.unit}`).join(', ')}`}
             onPointerDown={onPoint} onPointerMove={onPoint} onPointerLeave={(e) => e.pointerType === 'mouse' && setActive(null)}>
             {yTicks.map((t) => (
               <g key={t}>
@@ -112,7 +112,7 @@ export default function SalesTrend({ rows, date, pick = true }) {
           </svg>
           <ul className="trend-legend">
             {LINES.map((l) => (
-              <li key={l.key}><i style={{ background: l.color }} />{l.label}<span className="muted">· tổng {fmt(totals[l.key])}</span></li>
+              <li key={l.key}><i style={{ background: l.color }} />{l.label}<span className="muted">· tổng {fmt(totals[l.key])} {l.unit}</span></li>
             ))}
           </ul>
           <p className="muted small trend-hint">Chạm hoặc kéo ngang trên biểu đồ để xem từng ngày.</p>
@@ -120,7 +120,7 @@ export default function SalesTrend({ rows, date, pick = true }) {
         <details className="trend-table">
           <summary>Xem bảng theo ngày</summary>
           <table>
-            <thead><tr><th>Ngày</th>{LINES.map((l) => <th key={l.key}>{l.label}</th>)}</tr></thead>
+            <thead><tr><th>Ngày</th>{LINES.map((l) => <th key={l.key}>{l.label} ({l.unit})</th>)}</tr></thead>
             <tbody>
               {series.map((p, i) => ({ p, d: i + 1 })).filter(({ p }) => p.nuTrang || p.nhanTron).reverse().map(({ p, d }) => (
                 <tr key={d}><td>{dayLabel(d)}</td>{LINES.map((l) => <td key={l.key}>{fmt(p[l.key])}</td>)}</tr>

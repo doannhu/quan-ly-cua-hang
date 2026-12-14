@@ -12,9 +12,10 @@ import { nowParts } from './reports.js';
 // Staff pick the day from a calendar (today or an earlier day, never a later one) and send one report per day, for
 // Ca 1 or Ca 2, once: a second one that day is refused and a sent report cannot be changed. Days with two reports from
 // before this rule are found by GET /admin/sales/duplicates.
+// nữ trang is counted in items (món), nhẫn tròn 9999 by weight in chỉ; the two are never added together for a check.
 export const KINDS = [
-  { key: 'nuTrang', label: 'Nữ trang' },
-  { key: 'nhanTron', label: 'Nhẫn tròn 9999' },
+  { key: 'nuTrang', label: 'Nữ trang', unit: 'món' },
+  { key: 'nhanTron', label: 'Nhẫn tròn 9999', unit: 'chỉ' },
 ];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // quantities are rounded to 3 decimals (nhẫn tròn 9999 may be a decimal, e.g. 5.2; nữ trang is a whole number)
@@ -49,7 +50,7 @@ const dailyOf = (list) => {
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
 export const kindOfProduct = (name) => (/nhan\s*tron/.test(norm(name)) ? 'nhanTron' : 'nuTrang');
 
-// Thưởng bán hàng: đồng per item sold of each kind, set by the admin (settings doc key 'salesBonus'). The current
+// Thưởng bán hàng: đồng per món of nữ trang and per chỉ of nhẫn tròn 9999, set by the admin (settings doc key 'salesBonus'). The current
 // rates apply to every day, so a change also changes the bonus of days already entered.
 export const DEFAULT_BONUS = { nuTrang: 10_000, nhanTron: 3_000 };
 const bonusInput = z.object({
@@ -144,7 +145,8 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
         return { ...x, day: round3(x.day), month: round3(x.month), monthByKind, daily: dailyOf(monthList), entries: x.entries.sort(byShift),
           dayBonus: bonusOf(sumKinds(dayList), rates), monthBonus: bonusOf(monthByKind, rates) };
       })
-      .sort((a, b) => b.day - a.day || b.month - a.month || a.userName.localeCompare(b.userName, 'vi'));
+      // by bonus: món and chỉ are different units, the bonus puts them on one scale
+      .sort((a, b) => b.dayBonus - a.dayBonus || b.monthBonus - a.monthBonus || a.userName.localeCompare(b.userName, 'vi'));
     res.json({
       date, from: monthStart(date), rows: out,
       dayTotal: sumTotal(out, (x) => x.day), monthTotal: sumTotal(out, (x) => x.month),
@@ -199,8 +201,9 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
   // GET /api/admin/sales/check?date=YYYY-MM-DD (default today) — admin only: per store, what the staff reported sold
   // that day (both shifts) against the sales in the BC008 file uploaded for Ca 2 of that day (So sánh tồn), whose
   // "Bán lẻ" + "Bán sỉ" cover the whole day. Staff never see this result.
-  // Per kind: system = Bán lẻ + Bán sỉ of its products in the file, reported = the staff's numbers; diff = reported −
-  // system (0 Đủ, < 0 Thiếu, > 0 Dư). Stores with neither a Ca 2 file nor sales that day are left out.
+  // Per kind: system = what the file says was sold (Bán lẻ + Bán sỉ): nữ trang in items (SL), nhẫn tròn 9999 in chỉ
+  // (TL vàng); reported = the staff's numbers; diff = reported − system (0 Đủ, < 0 Thiếu, > 0 Dư). A file uploaded
+  // before the sold weight was kept has no chỉ: nhẫn tròn then has system null and needsReupload. Stores with neither a Ca 2 file nor sales that day are left out.
   r.get('/admin/sales/check', [requireAuth, requireRole('admin')], async (req, res) => {
     const date = DATE.test(req.query.date || '') ? req.query.date : nowParts().date;
     const [storeList, daySales, daySnaps] = await Promise.all([
@@ -224,38 +227,46 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
 // One store's day: staff sales vs the Ca 2 BC008 sales, per kind (see GET /admin/sales/check).
 function checkStore(store, counterList, daySales, snap) {
   const reported = sumKinds(daySales);
-  // a contract number written more than once that day (by anyone, any kind)
-  const seen = new Map();
+  // a contract number written that day by 2 or more staff, or twice in the same kind; once in nữ trang and once in
+  // nhẫn tròn 9999 by the same person is one invoice with both kinds, not a duplicate
+  const seen = new Map(); // contract -> [{ userId, key }]
   for (const s of daySales) {
-    for (const { key } of KINDS) for (const c of s[key]?.contracts || []) seen.set(c, (seen.get(c) || 0) + 1);
+    for (const { key } of KINDS) for (const c of s[key]?.contracts || []) seen.set(c, [...(seen.get(c) || []), { userId: s.userId, key }]);
   }
+  const isDup = (w) => new Set(w.map((x) => x.userId)).size > 1 || KINDS.some(({ key }) => w.filter((x) => x.key === key).length > 1);
   const base = {
     storeId: store.id, storeName: store.name, entries: daySales.length,
     staff: [...new Set(daySales.map((s) => s.userName))],
     contracts: Object.fromEntries(KINDS.map(({ key }) => [key, daySales.reduce((t, s) => t + (s[key]?.contracts?.length || 0), 0)])),
-    duplicateContracts: [...seen].filter(([, n]) => n > 1).map(([c]) => c),
+    duplicateContracts: [...seen].filter(([, w]) => isDup(w)).map(([c]) => c),
   };
-  const reportedTotal = round3(KINDS.reduce((t, { key }) => t + reported[key], 0));
   if (!snap) {
-    return { ...base, snapshot: null, kinds: KINDS.map(({ key, label }) => ({ key, label, system: null, reported: reported[key], diff: null, products: [] })),
-      totals: { system: null, reported: reportedTotal, diff: null } };
+    return { ...base, snapshot: null, kinds: KINDS.map(({ key, label, unit }) => ({ key, label, unit, system: null, reported: reported[key], diff: null, products: [] })) };
   }
 
   // silver lines are left out for a store without silver counters (as in So sánh tồn): nữ trang = the other gold
   const storeHasSilver = counterList.some((c) => isSilver(c.name));
-  const products = new Map(); // PMV quầy nhỏ -> items sold (Bán lẻ + Bán sỉ)
+  const products = new Map(); // PMV quầy nhỏ -> { qty: items sold, weight: chỉ sold } (Bán lẻ + Bán sỉ)
+  let hasWeight = false; // files parsed before retailWeight was kept have no sold weight
   for (const it of snap.items) {
     if (!storeHasSilver && isSilver(it.smallName)) continue;
-    const q = (Number(it.retailQty) || 0) + (Number(it.wholesaleQty) || 0);
-    products.set(it.smallName, (products.get(it.smallName) || 0) + q);
+    if ('retailWeight' in it) hasWeight = true;
+    const p = products.get(it.smallName) || { qty: 0, weight: 0 };
+    p.qty += (Number(it.retailQty) || 0) + (Number(it.wholesaleQty) || 0);
+    p.weight += (Number(it.retailWeight) || 0) + (Number(it.wholesaleWeight) || 0);
+    products.set(it.smallName, p);
   }
-  const kinds = KINDS.map(({ key, label }) => {
-    const list = [...products].filter(([n, q]) => q > 0 && kindOfProduct(n) === key)
-      .map(([name, qty]) => ({ name, qty })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'vi'));
-    const system = list.reduce((t, x) => t + x.qty, 0);
-    return { key, label, system, reported: reported[key], diff: round3(reported[key] - system), products: list };
+  const kinds = KINDS.map(({ key, label, unit }) => {
+    const byWeight = key === 'nhanTron';
+    const list = [...products].filter(([n, p]) => (p.qty > 0 || p.weight > 0) && kindOfProduct(n) === key)
+      .map(([name, p]) => ({ name, qty: p.qty, weight: round3(p.weight) }))
+      .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'vi'));
+    if (byWeight && !hasWeight) {
+      return { key, label, unit, system: null, reported: reported[key], diff: null, products: list, needsReupload: true };
+    }
+    const system = round3(list.reduce((t, x) => t + (byWeight ? x.weight : x.qty), 0));
+    return { key, label, unit, system, reported: reported[key], diff: round3(reported[key] - system), products: list };
   });
-  const system = kinds.reduce((t, x) => t + x.system, 0);
   return {
     ...base,
     snapshot: {
@@ -263,6 +274,5 @@ function checkStore(store, counterList, daySales, snap) {
       fromDate: snap.fromDate || null, toDate: snap.toDate || snap.date, // a file over several days sums them
     },
     kinds,
-    totals: { system, reported: reportedTotal, diff: round3(reportedTotal - system) },
   };
 }

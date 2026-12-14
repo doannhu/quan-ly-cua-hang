@@ -78,7 +78,9 @@ export function parseBC008(text) {
       openingWeight: num(at(r, 'Đầu ngày', 1)),
       inQty: num(at(r, 'Nhập', 0)),
       retailQty: num(at(r, 'Bán lẻ', 0)),
+      retailWeight: num(at(r, 'Bán lẻ', 1)), // TL vàng sold (chỉ), used for nhẫn tròn 9999
       wholesaleQty: num(at(r, 'Bán sỉ', 0)),
+      wholesaleWeight: num(at(r, 'Bán sỉ', 1)),
       outQty: num(at(r, 'Xuất hàng', 0)),
       qty: num(at(r, 'Còn lại', 0)),
       weight: num(at(r, 'Còn lại', 1)),
