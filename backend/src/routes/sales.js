@@ -73,10 +73,19 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
     const { date: today } = nowParts();
     const date = DATE.test(req.query.date || '') && req.query.date <= today ? req.query.date : today;
     const to = monthEnd(date) < today ? monthEnd(date) : today;
-    const [month, rates] = await Promise.all([
-      sales.find({ userId: req.user.id, date: { $gte: monthStart(date), $lte: to } }), bonusRates(),
-    ]);
+    const [all, rates] = await Promise.all([sales.find({ date: { $gte: monthStart(date), $lte: to } }), bonusRates()]);
+    const month = all.filter((s) => s.userId === req.user.id);
     const day = month.filter((s) => s.date === date).sort(byShift);
+    // top 3 staff of the month so far, ranked by bonus like the admin dashboard; only names and amounts, no money
+    const byUser = new Map();
+    for (const s of all) byUser.set(s.userId, { name: s.userName, list: [...(byUser.get(s.userId)?.list || []), s] });
+    const top = [...byUser]
+      .map(([id, { name, list }]) => ({ userId: id, userName: name, ...sumKinds(list) }))
+      .map((x) => ({ ...x, score: bonusOf(x, rates) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score || a.userName.localeCompare(b.userName, 'vi'))
+      .slice(0, 3)
+      .map(({ userId, score, ...x }) => ({ ...x, me: userId === req.user.id }));
     const monthByKind = sumKinds(month);
     res.json({
       today, date, from: monthStart(date), to,
@@ -84,6 +93,7 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
       monthByKind,
       monthTotal: sumTotal(month),
       daily: dailyOf(month), // per day of that month up to `to`, for the line chart
+      top,
       // thưởng bán hàng (đồng): that day, and the month up to `to`
       bonus: { rates, day: bonusOf(sumKinds(day), rates), month: bonusOf(monthByKind, rates) },
     });

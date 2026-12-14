@@ -253,6 +253,31 @@ export default function SalesReport({ user, onBack }) {
           </div>
           {mine.daily && <SalesTrend rows={[{ userId: 'me', userName: 'Bạn', daily: mine.daily }]} date={mine.to} pick={false} />}
 
+          {mine.top?.length > 0 && (
+            <>
+              <h3 className="group-title">Top 3 bán hàng · tháng {Number(month)}</h3>
+              <div className="group">
+                {mine.top.map((u, i) => (
+                  <div key={i} className={`row dash-rank${u.me ? ' top-me' : ''}`}>
+                    <span className="dash-pos top"><span aria-label={`Hạng ${i + 1}`}>★</span></span>
+                    <span className="row-label dash-who">
+                      <span className="dash-name">
+                        {u.userName}
+                        <span className="muted small"> · hạng {i + 1}{u.me ? ' · Bạn' : ''}</span>
+                      </span>
+                      <span className="dash-kinds">
+                        {SALE_KINDS.map(({ key, label, unit }) => (
+                          <span key={key}>{label} <b>{fmt(u[key])}</b> {unit}</span>
+                        ))}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p className="muted small sale-kind-hint">Xếp theo thưởng bán hàng từ 01/{month} đến {mine.to === mine.today ? 'hôm nay' : dm(mine.to)}.</p>
+            </>
+          )}
+
           {mine.bonus && (
             <>
               <h3 className="group-title">Thưởng bán hàng</h3>

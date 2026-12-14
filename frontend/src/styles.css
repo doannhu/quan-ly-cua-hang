@@ -645,3 +645,6 @@ button.sale-kind { width: 100%; text-align: left; }
 .sale-kind-nums { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .sale-kind-nums b { color: var(--text); font-size: 16px; }
 .sale-kind-nums.muted b { color: var(--muted); }
+
+/* staff page: top 3 of the month, own row marked */
+.dash-rank.top-me { background: color-mix(in srgb, var(--blue) 10%, var(--card)); }
