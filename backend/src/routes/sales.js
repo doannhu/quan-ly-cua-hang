@@ -145,7 +145,7 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
         row.dayList.push(s);
         row.entries.push({
           id: s.id, shift: s.shift, time: s.time, enteredOn: s.enteredOn || null, storeName: s.storeName, total: s.total || 0,
-          editCount: s.editCount || 0, nuTrang: s.nuTrang || { qty: 0, contracts: [] }, nhanTron: s.nhanTron || { qty: 0, contracts: [] },
+          editCount: s.editCount || 0, editedAt: s.editedAt || null, editedBy: s.editedBy || null, original: s.original || null, nuTrang: s.nuTrang || { qty: 0, contracts: [] }, nhanTron: s.nhanTron || { qty: 0, contracts: [] },
         });
       }
     }
@@ -197,6 +197,28 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
       })),
     })).sort((a, b) => b.date.localeCompare(a.date) || a.userName.localeCompare(b.userName, 'vi'));
     res.json({ from: monthStart(date), to: date, found });
+  });
+
+  // PUT /api/admin/sales/:id — admin only: correct a staff member's sales report of a day (quantities and contract
+  // numbers per kind). The staff member's own first numbers are kept once in `original`; editCount, editedAt and
+  // editedBy record the change. Day, shift, store and staff member stay as sent.
+  const editInput = z.object({ nuTrang: kindInput, nhanTron: decimalKindInput });
+  r.put('/admin/sales/:id', [requireAuth, requireRole('admin')], async (req, res) => {
+    const b = editInput.safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Dữ liệu bán hàng không hợp lệ' });
+    const s = await sales.get(req.params.id);
+    if (!s) return res.status(404).json({ error: 'Không tìm thấy báo cáo bán hàng' });
+    const kind = (x) => ({ qty: x.qty, contracts: [...new Set(x.contracts.filter(Boolean))] });
+    const pick = (x) => ({ qty: x?.qty || 0, contracts: x?.contracts || [] });
+    const at = nowParts();
+    const patch = {
+      nuTrang: kind(b.data.nuTrang), nhanTron: kind(b.data.nhanTron),
+      total: round3(b.data.nuTrang.qty + b.data.nhanTron.qty),
+      original: s.original || { nuTrang: pick(s.nuTrang), nhanTron: pick(s.nhanTron) },
+      editCount: (s.editCount || 0) + 1, editedAt: `${at.date} ${at.time}`, editedBy: req.user.name,
+    };
+    await sales.update(s.id, patch);
+    res.json(await sales.get(s.id));
   });
 
   // DELETE /api/admin/sales/:id — admin only: remove one sales report (e.g. the extra one of a day reported twice);

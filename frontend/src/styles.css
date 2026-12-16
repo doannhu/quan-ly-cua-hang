@@ -648,3 +648,18 @@ button.sale-kind { width: 100%; text-align: left; }
 
 /* staff page: top 3 of the month, own row marked */
 .dash-rank.top-me { background: color-mix(in srgb, var(--blue) 10%, var(--card)); }
+
+/* admin: correct a staff member's sales report */
+.sale-edit-meta { align-items: center; }
+.sale-edit-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.sale-edit { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; }
+.sale-edit-kind { display: flex; flex-direction: column; gap: 6px; }
+.sale-edit-kind .sale-line { align-items: center; }
+.sale-edit-kind .sale-qty-input input { width: 90px; text-align: right; padding: 6px 8px; border-radius: 8px; background: var(--fill); font-size: 16px; }
+.sale-edit textarea { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 8px; border: 0; background: var(--fill); color: var(--text); font: inherit; font-size: 16px; resize: vertical; }
+.sale-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.sale-edit-actions .btn { padding: 8px 16px; border-radius: 10px; }
+.sale-edit-actions .btn:not(.primary) { background: var(--fill); color: var(--text); }
+.sale-edited-note { padding: 0 16px 10px; margin: 0; }
+.sale-edit-btns { display: inline-flex; gap: 4px; flex: none; }
+.sale-edit-btn.danger { color: var(--red); }

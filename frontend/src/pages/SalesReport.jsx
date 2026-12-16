@@ -177,7 +177,7 @@ export default function SalesReport({ user, onBack }) {
 
       {sent.length > 0 && (
         <>
-          <p className="muted small sale-hint">Đã nộp báo cáo bán hàng {dayLabel}. Mỗi ngày chỉ nộp 1 lần, không sửa được.</p>
+          <p className="muted small sale-hint">Đã nộp báo cáo bán hàng {dayLabel}. Mỗi ngày chỉ nộp 1 lần; cần sửa thì báo quản lý.</p>
           {sent.map((e) => (
             <div key={e.id} className="group">
               <div className="row">
@@ -193,6 +193,11 @@ export default function SalesReport({ user, onBack }) {
                   <b>{fmt(e[key]?.qty || 0)} {unit}</b>
                 </div>
               ))}
+              {e.editCount > 0 && e.original && (
+                <p className="muted small sale-edited-note">
+                  Quản lý đã sửa{e.editedAt ? ` lúc ${dm(e.editedAt.slice(0, 10))} ${e.editedAt.slice(11)}` : ''}. Bạn nhập: {kindAmounts(e.original)}
+                </p>
+              )}
             </div>
           ))}
         </>
