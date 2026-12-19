@@ -40,6 +40,24 @@ const localToday = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 };
 const dm = (iso) => fmtDate(iso).slice(0, 5); // "06/12"
+// "Thứ Năm, 18/12/2026" and how far it is from today ("hôm nay", "hôm qua", "3 ngày trước"): the sales day is shown big
+// before and after sending, as staff often leave the calendar on the wrong day
+const weekdayOf = (iso) => {
+  const w = new Date(`${iso}T00:00:00`).toLocaleDateString('vi-VN', { weekday: 'long' });
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
+const daysBefore = (iso, today) => Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${iso}T00:00:00Z`)) / 864e5);
+const relDay = (iso, today) => ({ 0: 'hôm nay', 1: 'hôm qua' })[daysBefore(iso, today)] ?? `${daysBefore(iso, today)} ngày trước`;
+function SaleDay({ date, today, prefix = 'Số bán của ngày' }) {
+  const past = date !== today;
+  return (
+    <span className={`sale-day${past ? ' past' : ''}`}>
+      <span className="sale-day-label">{prefix}</span>
+      <span className="sale-day-date">{weekdayOf(date)}, {fmtDate(date)}</span>
+      <span className="sale-day-rel">{past ? `⚠ ${relDay(date, today)}` : 'Hôm nay'}</span>
+    </span>
+  );
+}
 
 // Báo cáo bán hàng (staff): per day (picked from the calendar, today by default) the nữ trang sold (món) and the nhẫn
 // tròn 9999 sold (chỉ), each with its invoice numbers. One report per day (Ca 1 or Ca 2), sent once: a day already reported
@@ -63,7 +81,8 @@ export default function SalesReport({ user, onBack }) {
     return () => clearInterval(t);
   }, []);
   useEffect(() => { setMine(null); loadMine(); }, [date]);
-  const isToday = date === (mine?.today || localToday());
+  const today = mine?.today || localToday();
+  const isToday = date === today;
   const dayLabel = isToday ? 'hôm nay' : `ngày ${fmtDate(date)}`;
 
   const sent = mine?.entries || []; // reports already sent for the day (more than one only from before the rule)
@@ -118,7 +137,14 @@ export default function SalesReport({ user, onBack }) {
     }).join('\n');
     ask({
       title: 'Nộp số bán',
-      message: `${fmtDate(date)} · ${store.name} · Ca ${shift}\n${lines}\n\nMỗi ngày chỉ nộp 1 lần, nộp rồi không sửa được.`,
+      message: (
+        <>
+          <SaleDay date={date} today={today} />
+          {`${store.name} · Ca ${shift}\n${lines}\n\n`}
+          {isToday ? '' : 'Kiểm tra lại: đúng ngày bán chưa? Sai ngày thì bấm Hủy rồi đổi ngày trên lịch.\n'}
+          Mỗi ngày chỉ nộp 1 lần, nộp rồi không sửa được.
+        </>
+      ),
       actions: [{ label: 'Hủy' }, { label: 'Nộp', style: 'bold', onClick: submit }],
     });
   };
@@ -128,7 +154,8 @@ export default function SalesReport({ user, onBack }) {
       <main className="page center-screen">
         <div className="check"><CheckIcon size={44} /></div>
         <h1 className="center">Đã nộp số bán</h1>
-        <p className="muted center">{fmtDate(done.date)} · {done.storeName} · Ca {done.shift}</p>
+        <SaleDay date={done.date} today={today} prefix="Đã nộp cho ngày" />
+        <p className="muted center">{done.storeName} · Ca {done.shift}</p>
         <div className="group">
           {SALE_KINDS.map(({ key, label, unit }) => (
             <div key={key} className="row sale-done-row">
@@ -174,6 +201,7 @@ export default function SalesReport({ user, onBack }) {
       </div>
 
       {!mine && <p className="muted center">Đang tải…</p>}
+      {mine && !sent.length && <SaleDay date={date} today={today} prefix="Đang nhập số bán cho ngày" />}
 
       {sent.length > 0 && (
         <>

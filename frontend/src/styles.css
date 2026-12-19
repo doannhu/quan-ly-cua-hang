@@ -663,3 +663,15 @@ button.sale-kind { width: 100%; text-align: left; }
 .sale-edited-note { padding: 0 16px 10px; margin: 0; }
 .sale-edit-btns { display: inline-flex; gap: 4px; flex: none; }
 .sale-edit-btn.danger { color: var(--red); }
+
+/* staff sales: the sales day, shown big (form, confirm, sent) so a wrong day on the calendar is noticed */
+.sale-day { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--blue) 12%, var(--card)); border: 1.5px solid var(--blue); text-align: center; white-space: normal; }
+.sale-day-label { font-size: 13px; color: var(--muted); }
+.sale-day-date { font-size: 20px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.sale-day-rel { font-size: 13px; font-weight: 600; color: var(--blue); }
+.sale-day.past { background: color-mix(in srgb, var(--warn) 14%, var(--card)); border-color: var(--warn); }
+.sale-day.past .sale-day-rel { color: var(--warn); }
+.alert .sale-day { margin: 8px 0 10px; }
+.alert .sale-day-date { font-size: 18px; }
+.center-screen .sale-day { margin: 4px auto 6px; max-width: 320px; width: 100%; box-sizing: border-box; }
