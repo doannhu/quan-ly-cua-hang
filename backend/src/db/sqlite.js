@@ -90,11 +90,14 @@ export async function connectSqlite({ sqlitePath }) {
     sales: new SqliteRepo(db, 'sales'),
     // app settings, one document per key (e.g. salesBonus: thưởng bán hàng per item)
     settings: new SqliteRepo(db, 'settings'),
+    // nhẫn tròn 9999 per invoice from the PMV transaction files the admin checked, one document per day
+    pmvDays: new SqliteRepo(db, 'pmvDays'),
   };
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS users_nameKey ON users (json_extract(data, '$.nameKey'));
     CREATE INDEX IF NOT EXISTS reports_date_shift ON reports (json_extract(data, '$.date'), json_extract(data, '$.shift'));
     CREATE INDEX IF NOT EXISTS sales_date_user ON sales (json_extract(data, '$.date'), json_extract(data, '$.userId'));
+    CREATE INDEX IF NOT EXISTS pmvDays_date ON pmvDays (json_extract(data, '$.date'));
     CREATE INDEX IF NOT EXISTS counters_store ON counters (json_extract(data, '$.storeId'));
   `);
   return repos;

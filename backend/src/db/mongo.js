@@ -59,6 +59,7 @@ export async function connectMongo({ mongoUri, mongoDb }) {
   await db.collection('reports').createIndex({ date: 1, shift: 1 });
   await db.collection('counters').createIndex({ storeId: 1 });
   await db.collection('sales').createIndex({ date: 1, userId: 1 });
+  await db.collection('pmvDays').createIndex({ date: 1 }, { unique: true });
   return {
     users: new MongoRepo(db.collection('users')),
     stores: new MongoRepo(db.collection('stores')),
@@ -67,5 +68,6 @@ export async function connectMongo({ mongoUri, mongoDb }) {
     snapshots: new MongoRepo(db.collection('snapshots')),
     sales: new MongoRepo(db.collection('sales')),
     settings: new MongoRepo(db.collection('settings')),
+    pmvDays: new MongoRepo(db.collection('pmvDays')),
   };
 }

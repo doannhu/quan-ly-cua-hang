@@ -40,6 +40,8 @@ export const api = {
   patch: (p, b) => request('PATCH', p, b),
   put: (p, b) => request('PUT', p, b),
   del: (p) => request('DELETE', p),
+  postFile: (p, file) => request('POST', p, file, true), // the file itself as the body
+
   upload(blob) {
     const f = new FormData();
     f.append('file', blob, 'photo.jpg');

@@ -675,3 +675,82 @@ button.sale-kind { width: 100%; text-align: left; }
 .alert .sale-day { margin: 8px 0 10px; }
 .alert .sale-day-date { font-size: 18px; }
 .center-screen .sale-day { margin: 4px auto 6px; max-width: 320px; width: 100%; box-sizing: border-box; }
+
+/* admin: nhẫn tròn 9999 against PMV transaction files */
+.pmv-hint { margin: 0 0 10px; }
+.pmv-files { list-style: none; margin: 0; padding: 0 4px; display: flex; flex-direction: column; gap: 6px; }
+.pmv-files li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.pmv-file-name { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pmv-files li .small { flex: 1; }
+.pmv-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.pmv-actions .btn { padding: 12px 16px; border-radius: 12px; width: 100%; }
+.pmv-slots { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.pmv-slot { display: flex; flex-direction: column; gap: 6px; }
+.pmv-pick { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border-radius: 12px;
+  background: var(--fill); color: var(--text); border: 1.5px dashed var(--sep); text-align: left; }
+.pmv-pick-label { font-size: 16px; font-weight: 600; color: var(--blue); }
+.pmv-pick-hint { font-size: 13px; font-weight: 400; color: var(--muted); }
+.pmv-files li .pmv-wrong-kind { flex: 1 1 100%; color: var(--warn); }
+.pmv-day { margin: 0; padding: 10px 16px 4px; }
+.pmv-staff { padding: 10px 16px; border-top: 0.5px solid var(--sep); font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
+.pmv-staff .sale-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.pmv-staff .cmp-diff { font-size: 16px; }
+.pmv-contracts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
+.pmv-contracts li { display: flex; justify-content: space-between; gap: 10px; padding-left: 10px; border-left: 2px solid var(--sep); }
+.pmv-contracts li.missing { border-left-color: var(--warn); color: var(--warn); }
+.pmv-fix { align-self: flex-end; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; }
+.pmv-ok, .pmv-unclaimed { margin: 0; padding: 10px 16px; border-top: 0.5px solid var(--sep); }
+.pmv-unclaimed { color: var(--warn); }
+
+/* staff: check own nhẫn tròn 9999 against the admin's PMV data */
+.self-check { margin: 4px 0 16px; display: flex; flex-direction: column; gap: 8px; }
+.self-check-btn { width: 100%; padding: 12px; border-radius: 12px; background: var(--fill); color: var(--blue); font-size: 16px; }
+.self-check-msg { margin: 0; padding: 10px 12px; border-radius: 12px; font-size: 14px; }
+.self-check-none { background: color-mix(in srgb, var(--blue) 10%, var(--card)); }
+.self-check-card { border-left: 4px solid var(--ok); }
+.self-check-card.bad { border-left-color: var(--warn); }
+.self-check-head { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px 4px; }
+.self-check-card.ok .self-check-head b { color: var(--ok); }
+.self-check-card.bad .self-check-head b { color: var(--warn); }
+.self-check-list { padding: 4px 16px 10px; }
+.self-check-foot { margin: 0; padding: 0 16px 12px; }
+.self-check-partial { color: var(--warn); }
+/* staff: correct and send again from Kiểm tra số bán hàng */
+.check-edit { padding: 10px 16px; }
+.check-edit-row { justify-content: space-between; gap: 8px; }
+.check-edit-row .muted { flex: 1; min-width: 0; }
+.check-suggest { align-self: flex-start; padding: 2px 0; font-size: 14px; }
+.pmv-kind { display: grid !important; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; }
+.pmv-kind-label { font-weight: 600; }
+.pmv-kind-nums { color: var(--muted); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.pmv-kind .cmp-diff { font-size: 15px; min-width: 24px; text-align: right; }
+.self-check-kind { padding: 8px 16px; border-top: 0.5px solid var(--sep); }
+.self-check-kind-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.self-check-kind-nums { margin-top: 2px; }
+.self-check-kind-nums b { color: var(--text); font-weight: 600; }
+
+/* staff: Kiểm tra số bán hàng, month view */
+.mc-kind { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; font-size: 14px; }
+.mc-kind-label { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-kind-nums { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.mc-kind-state { min-width: 64px; text-align: right; font-size: 13px; white-space: nowrap; }
+.mc-total { display: flex; flex-direction: column; gap: 2px; padding: 8px 16px; border-top: 0.5px solid var(--sep); }
+.mc-day { width: 100%; text-align: left; gap: 10px; align-items: center; }
+.mc-day.bad { box-shadow: inset 3px 0 0 var(--warn); }
+.mc-day-date { display: flex; flex-direction: column; width: 62px; flex: none; }
+.mc-day-date .small { font-size: 11px; }
+.mc-day-kinds { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mc-day .chevron { color: var(--muted); flex: none; }
+.month-pick { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; }
+.month-label { font-size: 17px; }
+.month-step { font-size: 28px; line-height: 1; padding: 6px 16px; }
+.month-step:disabled { opacity: 0.3; }
+.self-check-card.none { border-left-color: var(--sep); }
+/* admin: Kết quả đã lưu */
+.saved-day { width: 100%; text-align: left; gap: 10px; align-items: center; }
+.saved-day.bad { box-shadow: inset 3px 0 0 var(--warn); }
+.saved-day-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.saved-day-state { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.saved-day .chevron { color: var(--muted); flex: none; }
+.saved-day-body { background: var(--bg); border-top: 0.5px solid var(--sep); }
+.saved-day-result { background: var(--card); margin: 8px; border-radius: 12px; overflow: hidden; }

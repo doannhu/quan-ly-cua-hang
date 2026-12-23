@@ -6,10 +6,12 @@ import StaffReport from './pages/StaffReport.jsx';
 import MyReports from './pages/MyReports.jsx';
 import Admin from './pages/Admin.jsx';
 import SalesReport from './pages/SalesReport.jsx';
+import SalesCheck from './pages/SalesCheck.jsx';
+import PmvCheck from './pages/PmvCheck.jsx';
 
 export default function App() {
   const [auth, setAuth] = useState(() => session.get());
-  // home | report | sales | mine | edit | admin
+  // home | report | sales | check | mine | edit | admin | pmv (admin: Đối chiếu nhẫn tròn 9999)
   const [view, setView] = useState('home');
   const [editing, setEditing] = useState(null);
 
@@ -36,7 +38,9 @@ export default function App() {
   const edit = (s) => { setEditing(s); setView('edit'); };
 
   if (view === 'admin' && isAdmin) return <Admin onBack={home} />;
+  if (view === 'pmv' && isAdmin) return <PmvCheck onBack={home} />;
   if (view === 'sales') return <SalesReport user={auth.user} onBack={home} />;
+  if (view === 'check') return <SalesCheck onBack={home} onOpenSales={() => setView('sales')} />;
   if (view === 'report') return <StaffReport user={auth.user} onBack={home} onOpenMine={mine} onEdit={edit} />;
   if (view === 'mine')
     return <MyReports onBack={home} onEdit={edit} />;
@@ -47,8 +51,10 @@ export default function App() {
       user={auth.user}
       onOpenReport={() => setView('report')}
       onOpenSales={() => setView('sales')}
+      onOpenCheck={() => setView('check')}
       onOpenMine={mine}
       onOpenAdmin={isAdmin ? () => setView('admin') : undefined}
+      onOpenPmv={isAdmin ? () => setView('pmv') : undefined}
       onLogout={logout}
     />
   );
