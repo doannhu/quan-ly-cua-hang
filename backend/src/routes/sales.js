@@ -330,6 +330,52 @@ export default function salesRoutes({ sales, stores, counters, users, snapshots,
     res.json({ month, days });
   });
 
+  // GET /api/admin/sales/pmv-month?month=YYYY-MM (default this month) — admin only: the month in one table, from the
+  // kept PMV days and the staff's numbers as they are now. Per staff member (most days off first): days checked, days
+  // off, and per kind the total sent vs the invoices over the checked days (nữ trang only over days whose files gave
+  // items), with each checked day. Plus the month's days with data and invoices nobody wrote.
+  r.get('/admin/sales/pmv-month', [requireAuth, requireRole('admin')], async (req, res) => {
+    const { date: today } = nowParts();
+    const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : today.slice(0, 7);
+    const from = `${month}-01`;
+    const to = monthEnd(from);
+    const [docs, monthSales] = await Promise.all([
+      pmvDays.find({ date: { $gte: from, $lte: to } }), sales.find({ date: { $gte: from, $lte: to } }),
+    ]);
+    const people = new Map();
+    const dayList = [];
+    for (const doc of docs.filter((d) => d.orders?.length).sort((a, b) => a.date.localeCompare(b.date))) {
+      const day = checkPmvDay(doc.date, new Map(doc.orders.map((o) => [o.no, o])), monthSales.filter((s) => s.date === doc.date));
+      dayList.push({ date: doc.date, staff: day.staff.length, wrong: day.staff.filter((x) => !x.ok).length, unclaimed: day.unclaimed.length, itemsKnown: day.itemsKnown });
+      for (const x of day.staff) {
+        if (!people.has(x.userId)) {
+          people.set(x.userId, { userId: x.userId, userName: x.userName, days: [],
+            kinds: Object.fromEntries(KINDS.map(({ key }) => [key, { reported: 0, expected: 0, checkedDays: 0 }])) });
+        }
+        const p = people.get(x.userId);
+        p.days.push({ date: doc.date, ok: x.ok, kinds: x.kinds });
+        for (const { key } of KINDS) {
+          const k = x.kinds[key];
+          if (k.expected == null) continue;
+          const t = p.kinds[key];
+          t.reported = round3(t.reported + k.reported);
+          t.expected = round3(t.expected + k.expected);
+          t.checkedDays++;
+        }
+      }
+    }
+    const staff = [...people.values()].map((p) => {
+      for (const { key } of KINDS) {
+        const t = p.kinds[key];
+        t.diff = round3(t.reported - t.expected);
+        t.wrongDays = p.days.filter((d) => d.kinds[key].ok === false).length;
+      }
+      return { ...p, checkedDays: p.days.length, wrongDays: p.days.filter((d) => !d.ok).length };
+    }).sort((a, b) => b.wrongDays - a.wrongDays || a.userName.localeCompare(b.userName, 'vi'));
+    res.json({ month, days: dayList, staff,
+      wrongStaff: staff.filter((x) => x.wrongDays).length, unclaimed: dayList.reduce((t, d) => t + d.unclaimed, 0) });
+  });
+
   // GET /api/admin/sales/pmv-day?date=YYYY-MM-DD — admin only: the check of one kept day (same shape as a day of
   // POST pmv-check), worked out again from the kept invoices and the staff's numbers as they are now.
   r.get('/admin/sales/pmv-day', [requireAuth, requireRole('admin')], async (req, res) => {

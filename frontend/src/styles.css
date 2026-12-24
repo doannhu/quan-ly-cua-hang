@@ -697,7 +697,7 @@ button.sale-kind { width: 100%; text-align: left; }
 .pmv-staff .cmp-diff { font-size: 16px; }
 .pmv-contracts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
 .pmv-contracts li { display: flex; justify-content: space-between; gap: 10px; padding-left: 10px; border-left: 2px solid var(--sep); }
-.pmv-contracts li.missing { border-left-color: var(--warn); color: var(--warn); }
+.pmv-contracts li.missing { border-left-color: var(--warn); color: var(--warn); padding: 0 0 0 10px; box-shadow: none; border-top: 0; }
 .pmv-fix { align-self: flex-end; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; }
 .pmv-ok, .pmv-unclaimed { margin: 0; padding: 10px 16px; border-top: 0.5px solid var(--sep); }
 .pmv-unclaimed { color: var(--warn); }
@@ -755,3 +755,16 @@ button.sale-kind { width: 100%; text-align: left; }
 .saved-day-body { background: var(--bg); border-top: 0.5px solid var(--sep); }
 .saved-day-result { background: var(--card); margin: 8px; border-radius: 12px; overflow: hidden; }
 .self-check-diff { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
+/* admin: Tổng hợp tháng */
+.ms-staff { width: 100%; text-align: left; gap: 10px; align-items: center; }
+.ms-staff.bad { box-shadow: inset 3px 0 0 var(--warn); }
+.ms-staff-text { display: flex; flex-direction: column; gap: 2px; width: 108px; flex: none; }
+.ms-staff-kinds { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.ms-staff .chevron { color: var(--muted); flex: none; }
+.ms-days { list-style: none; margin: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.ms-day { width: 100%; display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--card); color: var(--text); text-align: left; font-size: 13px; }
+.ms-day.bad { box-shadow: inset 3px 0 0 var(--warn); }
+.ms-day.on { outline: 1.5px solid var(--blue); }
+.ms-day-date { font-weight: 600; width: 44px; flex: none; }
+.ms-day-kinds { flex: 1; display: flex; gap: 12px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.ms-days .saved-day-result { margin: 4px 0 6px; }

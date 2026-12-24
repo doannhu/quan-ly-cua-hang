@@ -46,16 +46,18 @@ const PMV_SLOTS = [
   { slot: 'doiBu', label: 'Giao dịch đổi bù', hint: 'File «Tra cứu giao dịch đổi bù»' },
 ];
 // one day's check: staff whose numbers are off (with each invoice and Sửa), those who are right, invoices nobody wrote
-function DayResult({ d, onFix, title = true }) {
-  const wrong = d.staff.filter((u) => !u.ok);
-  const right = d.staff.filter((u) => u.ok);
+// onlyUser: just that staff member (from the month table), without the others and the unclaimed invoices
+function DayResult({ d, onFix, title = true, onlyUser = null }) {
+  const mine = onlyUser ? d.staff.filter((u) => u.userId === onlyUser) : d.staff;
+  const wrong = mine.filter((u) => !u.ok);
+  const right = mine.filter((u) => u.ok);
   return (
     <div>
       {title && <h3 className="group-title">{weekday(d.date)} {fmtDate(d.date)} · {wrong.length ? `${wrong.length} nhân viên nhập chưa đúng` : 'nhập đúng hết'}</h3>}
       <div className={title ? 'group' : 'saved-day-result'}>
-        <p className="muted small pmv-day">
+        {!onlyUser && <p className="muted small pmv-day">
           {d.orders} đơn trong file · nữ trang {d.itemsKnown ? `${fmt(d.totalItems)} món` : 'chưa có (tải lại file)'} · nhẫn tròn 9999 {fmt(d.total9999)} chỉ
-        </p>
+        </p>}
         {!d.staff.length && <p className="muted pad">Chưa nhân viên nào nộp báo cáo bán hàng ngày này.</p>}
         {wrong.map((u) => (
           <div key={u.userId} className="pmv-staff">
@@ -82,7 +84,7 @@ function DayResult({ d, onFix, title = true }) {
             return `${u.userName} (${fmt(u.kinds.nuTrang.reported)} món · ${fmt(u.kinds.nhanTron.reported)} chỉ${lech})`;
           }).join(', ')}</p>
         )}
-        {d.unclaimed.length > 0 && (
+        {!onlyUser && d.unclaimed.length > 0 && (
           <p className="small pmv-unclaimed">
             Hóa đơn chưa nhân viên nào ghi: {d.unclaimed.map((o) => `HĐ ${o.no} (${[o.items ? `${o.items} món` : '', o.net ? `${fmt(o.net)} chỉ` : ''].filter(Boolean).join(' · ')})`).join(', ')}
           </p>
@@ -104,26 +106,21 @@ const thisMonth = () => {
 };
 const at = (s) => (s ? `${fmtDate(s.slice(0, 10)).slice(0, 5)} ${s.slice(11)}` : '');
 
-// Kết quả đã lưu: the days of a month with kept PMV data (GET /admin/sales/pmv-days); tap one to see its check again
+// Từng ngày: the days of the chosen month with kept PMV data (GET /admin/sales/pmv-days); tap one to see its check again
 // (GET /admin/sales/pmv-day), worked out from the kept invoices and the staff's numbers as they are now.
-function SavedDays({ round, fail, onFix }) {
-  const [month, setMonth] = useState(thisMonth);
+function SavedDays({ month, round, fail, onFix }) {
   const [list, setList] = useState(null);
   const [open, setOpen] = useState(null); // date
   const [day, setDay] = useState(null); // its check
   const loadList = () => api.get(`/admin/sales/pmv-days?month=${month}`).then(setList).catch(fail);
   const loadDay = (date) => api.get(`/admin/sales/pmv-day?date=${date}`).then(setDay).catch(fail);
-  useEffect(() => { setList(null); loadList(); }, [month, round]);
+  useEffect(() => { setList(null); setOpen(null); loadList(); }, [month]);
+  useEffect(() => { if (round) loadList(); }, [round]);
   useEffect(() => { setDay(null); if (open) loadDay(open); }, [open, round]);
   const [y, m] = month.split('-');
   return (
     <>
-      <h3 className="group-title">Kết quả đã lưu</h3>
-      <div className="group month-pick">
-        <button className="btn link month-step" aria-label="Tháng trước" onClick={() => { setOpen(null); setMonth(shiftMonth(month, -1)); }}>‹</button>
-        <b className="month-label">Tháng {Number(m)}/{y}</b>
-        <button className="btn link month-step" aria-label="Tháng sau" disabled={month >= thisMonth()} onClick={() => { setOpen(null); setMonth(shiftMonth(month, 1)); }}>›</button>
-      </div>
+      <h3 className="group-title">Từng ngày · tháng {Number(m)}/{y}</h3>
       {!list && <p className="muted center">Đang tải…</p>}
       {list && !list.days.length && <p className="muted center pad">Tháng này chưa có ngày nào được đối chiếu.</p>}
       {list && list.days.length > 0 && (
@@ -157,13 +154,104 @@ function SavedDays({ round, fail, onFix }) {
   );
 }
 
+// Tổng hợp tháng (GET /admin/sales/pmv-month): per staff member the month's days checked and off, and per kind the total
+// sent vs the invoices; tap a staff member for their days, tap a day that is off to see its invoices and fix it.
+function MonthSummary({ month, round, fail, onFix }) {
+  const [data, setData] = useState(null);
+  const [who, setWho] = useState(null); // userId opened
+  const [day, setDay] = useState(null); // { date, check } opened for `who`
+  const load = () => api.get(`/admin/sales/pmv-month?month=${month}`).then(setData).catch(fail);
+  const openDay = (date) => api.get(`/admin/sales/pmv-day?date=${date}`).then((check) => setDay({ date, check })).catch(fail);
+  useEffect(() => { setData(null); setWho(null); setDay(null); load(); }, [month]);
+  useEffect(() => { if (round) { load(); if (day) openDay(day.date); } }, [round]);
+  const [y, m] = month.split('-');
+  if (!data) return <p className="muted center">Đang tải…</p>;
+  if (!data.days.length) return <p className="muted center pad">Tháng {Number(m)}/{y} chưa có dữ liệu PMV. Chọn file của tháng này rồi bấm Đối chiếu.</p>;
+  const first = data.days[0].date;
+  const last = data.days[data.days.length - 1].date;
+  return (
+    <>
+      <h3 className="group-title">Tổng hợp tháng {Number(m)}/{y}</h3>
+      <div className={`group self-check-card ${data.wrongStaff ? 'bad' : 'ok'}`}>
+        <div className="self-check-head">
+          <b>{data.wrongStaff ? `⚠ ${data.wrongStaff}/${data.staff.length} nhân viên có ngày cần kiểm tra lại` : `✓ ${data.staff.length} nhân viên đều đúng`}</b>
+          <span className="muted small">
+            Dữ liệu {data.days.length} ngày ({fmtDate(first).slice(0, 5)}–{fmtDate(last).slice(0, 5)})
+            {data.unclaimed ? ` · ${data.unclaimed} hóa đơn chưa ai ghi (xem ở từng ngày)` : ''}. Số: đã nộp / trên HĐ.
+          </span>
+        </div>
+      </div>
+      <div className="group">
+        {data.staff.map((u) => (
+          <div key={u.userId}>
+            <button className={`row ms-staff${u.wrongDays ? ' bad' : ''}`} aria-expanded={who === u.userId}
+              onClick={() => { setDay(null); setWho(who === u.userId ? null : u.userId); }}>
+              <span className="ms-staff-text">
+                <b>{u.userName}</b>
+                <span className={`small ${u.wrongDays ? 'd-over' : 'd-ok'}`}>
+                  {u.wrongDays ? `${u.wrongDays}/${u.checkedDays} ngày cần kiểm tra` : `✓ ${u.checkedDays} ngày đúng`}
+                </span>
+              </span>
+              <span className="ms-staff-kinds">
+                {SALE_KINDS.map(({ key, label, unit }) => {
+                  const k = u.kinds[key];
+                  return (
+                    <span key={key} className="ms-kind">
+                      <span className="muted">{key === 'nhanTron' ? 'Nhẫn' : label}</span>{' '}
+                      <b>{fmt(k.reported)}/{k.checkedDays ? fmt(k.expected) : '—'}</b> {unit}
+                      {k.checkedDays > 0 && k.diff !== 0 && (key !== 'nhanTron' || Math.abs(k.diff) >= 0.1) && (
+                        <b className={k.diff < 0 ? 'd-short' : 'd-over'}> {k.diff > 0 ? '+' : '−'}{fmt(Math.abs(k.diff))}</b>
+                      )}
+                    </span>
+                  );
+                })}
+              </span>
+              <Chevron open={who === u.userId} />
+            </button>
+            {who === u.userId && (
+              <div className="saved-day-body">
+                <ul className="ms-days">
+                  {u.days.map((d) => (
+                    <li key={d.date}>
+                      <button className={`ms-day${d.ok ? '' : ' bad'}${day?.date === d.date ? ' on' : ''}`}
+                        onClick={() => (day?.date === d.date ? setDay(null) : openDay(d.date))}>
+                        <span className="ms-day-date">{fmtDate(d.date).slice(0, 5)}</span>
+                        <span className="ms-day-kinds">
+                          {SALE_KINDS.map(({ key, unit }) => {
+                            const k = d.kinds[key];
+                            return (
+                              <span key={key}>
+                                {fmt(k.reported)}/{k.expected == null ? '—' : fmt(k.expected)} {unit}
+                                {k.ok === false && <b className={k.diff < 0 ? 'd-short' : 'd-over'}> {k.diff > 0 ? '+' : '−'}{fmt(Math.abs(k.diff))}</b>}
+                              </span>
+                            );
+                          })}
+                        </span>
+                        <span className={d.ok ? 'd-ok' : 'd-over'}>{d.ok ? '✓' : '⚠'}</span>
+                      </button>
+                      {day?.date === d.date && (
+                        <DayResult d={day.check} title={false} onlyUser={u.userId} onFix={(x, date) => onFix(x, date, () => openDay(date))} />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export default function PmvCheck({ onBack, onChanged = () => {} }) {
   const [dialog, ask] = useDialog();
   const fail = (e) => ask({ title: 'Lỗi', message: e.message, actions: [{ label: 'OK', style: 'bold' }] });
   const [files, setFiles] = useState([]); // [{ key, slot, name, busy, kind?, orders?, error? }]
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [savedRound, setSavedRound] = useState(0); // bumped after a check or a fix: the saved list is read again
+  const [savedRound, setSavedRound] = useState(0); // bumped after a check or a fix: the month is read again
+  const [month, setMonth] = useState(thisMonth);
   const inputs = { banLe: useRef(null), doiBu: useRef(null) };
   const ready = files.filter((f) => f.orders);
   const pick = (slot, list) => {
@@ -181,7 +269,13 @@ export default function PmvCheck({ onBack, onChanged = () => {} }) {
   const run = async () => {
     setBusy(true);
     try {
-      setResult(await api.post('/admin/sales/pmv-check', { orders: ready.flatMap((f) => f.orders.map((o) => ({ ...o, src: f.slot }))) }));
+      const r = await api.post('/admin/sales/pmv-check', { orders: ready.flatMap((f) => f.orders.map((o) => ({ ...o, src: f.slot }))) });
+      setResult(r);
+      // show the month the files are about (the one with most days)
+      const count = {};
+      for (const d of r.days) count[d.date.slice(0, 7)] = (count[d.date.slice(0, 7)] || 0) + 1;
+      const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0];
+      if (top && top !== month) setMonth(top);
       setSavedRound((n) => n + 1);
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
@@ -217,9 +311,14 @@ export default function PmvCheck({ onBack, onChanged = () => {} }) {
         </button>
       </header>
       <h1 className="page-title">Kiểm tra số bán hàng</h1>
+      <div className="group month-pick">
+        <button className="btn link month-step" aria-label="Tháng trước" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+        <b className="month-label">Tháng {Number(month.slice(5))}/{month.slice(0, 4)}</b>
+        <button className="btn link month-step" aria-label="Tháng sau" disabled={month >= thisMonth()} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+      </div>
       <div className="group pad pmv-check">
         <p className="muted small pmv-hint">
-          Tải file giao dịch mua bán và file giao dịch đổi bù (.xlsx) của PMV, một hoặc nhiều ngày. Số chỉ đúng của mỗi hóa
+          Tải file giao dịch mua bán và file giao dịch đổi bù (.xlsx) của PMV cho tháng {Number(month.slice(5))}: file cả tháng hoặc từng ngày. Số chỉ đúng của mỗi hóa
           đơn = nhẫn 9999 bán ra − 9999 mua vào của khách; đơn 26-12-20-000040 là hóa đơn số 40 ngày 20/12/2026.
           Nữ trang = số món bán ra (không tính nhẫn 9999 và bạc). Nhẫn tròn lệch dưới 0,1 chỉ (do làm tròn) được tính là đúng.
         </p>
@@ -260,15 +359,16 @@ export default function PmvCheck({ onBack, onChanged = () => {} }) {
         </div>
       </div>
 
-      {result && result.days.map((d) => <DayResult key={d.date} d={d} onFix={(u, day) => fix(u, day, run)} />)}
       {result && (
         <p className="muted small pmv-hint pmv-saved">
-          ✓ Đã lưu dữ liệu ngày {result.days.map((d) => fmtDate(d.date).slice(0, 5)).join(', ')}: nhân viên tự kiểm tra được số nữ trang
-          và nhẫn tròn 9999 đã nhập. Kết quả xem lại được ở mục «Kết quả đã lưu» bên dưới. Tải thêm file của cùng ngày thì các hóa đơn mới được gộp vào.
+          ✓ Đã lưu dữ liệu {result.days.length} ngày ({result.days.map((d) => fmtDate(d.date).slice(0, 5)).join(', ')}): nhân viên tự kiểm tra
+          được số đã nộp. Tải thêm file của cùng ngày thì các hóa đơn mới được gộp vào.
           {result.repeated > 0 && ` ${result.repeated} đơn có trong nhiều file, chỉ tính 1 lần.`}
+          {new Set(result.days.map((d) => d.date.slice(0, 7))).size > 1 && ' File có ngày của nhiều tháng: chọn tháng ở trên để xem từng tháng.'}
         </p>
       )}
-      <SavedDays round={savedRound} fail={fail} onFix={fix} />
+      <MonthSummary month={month} round={savedRound} fail={fail} onFix={fix} />
+      <SavedDays month={month} round={savedRound} fail={fail} onFix={fix} />
       {dialog}
     </main>
   );
