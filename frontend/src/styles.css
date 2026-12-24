@@ -754,3 +754,4 @@ button.sale-kind { width: 100%; text-align: left; }
 .saved-day .chevron { color: var(--muted); flex: none; }
 .saved-day-body { background: var(--bg); border-top: 0.5px solid var(--sep); }
 .saved-day-result { background: var(--card); margin: 8px; border-radius: 12px; overflow: hidden; }
+.self-check-diff { margin: 4px 0 0; font-size: 14px; font-weight: 600; }

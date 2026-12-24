@@ -110,7 +110,7 @@ function KindLine({ label, unit, k, written = k.reported }) {
       <span className="mc-kind-nums">{fmt(written)}{k.expected == null ? '' : ` / ${fmt(k.expected)}`} {unit}</span>
       {k.ok == null && k.expected == null ? <span className="muted small mc-kind-state">chưa có dữ liệu</span>
         : (k.ok ?? k.diff === 0) ? <b className="d-ok mc-kind-state">✓ Đủ</b>
-          : <b className={`mc-kind-state ${k.diff < 0 ? 'd-short' : 'd-over'}`}>{k.diff < 0 ? 'Thiếu' : 'Dư'} {fmt(Math.abs(k.diff))}</b>}
+          : <b className={`mc-kind-state ${k.diff < 0 ? 'd-short' : 'd-over'}`}>{k.diff < 0 ? 'Ít hơn' : 'Nhiều hơn'} {fmt(Math.abs(k.diff))}</b>}
     </div>
   );
 }
@@ -143,9 +143,9 @@ function MonthView({ month, setMonth, today, onPick }) {
           <div className={`group self-check-card ${data.wrongDays ? 'bad' : data.checkedDays ? 'ok' : 'none'}`}>
             <div className="self-check-head">
               <b>{!data.checkedDays ? 'ⓘ Chưa có ngày nào có dữ liệu để kiểm tra'
-                : data.wrongDays ? `⚠ ${data.wrongDays} ngày nhập chưa đúng` : '✓ Các ngày đã kiểm tra đều đúng'}</b>
+                : data.wrongDays ? `⚠ ${data.wrongDays} ngày cần kiểm tra lại số hàng bán đã nộp` : '✓ Các ngày đã kiểm tra đều đúng'}</b>
               <span className="muted small">
-                Đã kiểm tra {data.checkedDays}/{data.days.length} ngày (ngày quản lý đã tải file PMV). Số: bạn ghi / theo hóa đơn.
+                Đã kiểm tra {data.checkedDays}/{data.days.length} ngày (ngày quản lý đã tải file PMV). Số: đã nộp / trên HĐ trong PMV; «Nhiều hơn», «Ít hơn» là số đã nộp so với HĐ.
               </span>
             </div>
             {SALE_KINDS.map(({ key, label, unit }) => {

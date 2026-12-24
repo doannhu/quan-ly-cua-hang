@@ -97,7 +97,7 @@ export function SelfCheck({ date, auto = false, onResult, fixHint = 'Cần sửa
       {m && (
         <div className={`group self-check-card ${m.ok ? 'ok' : 'bad'}`}>
           <div className="self-check-head">
-            <b>{m.ok ? '✓ Số bán nhập đúng' : '⚠ Số bán nhập chưa đúng'}</b>
+            <b>{m.ok ? '✓ Số bán nhập đúng' : '⚠ Kiểm tra lại số hàng bán đã nộp'}</b>
             <span className="muted small">Theo dữ liệu PMV quản lý tải{res.updatedAt ? ` lúc ${dm(res.updatedAt.slice(0, 10))} ${res.updatedAt.slice(11)}` : ''}</span>
           </div>
           {SALE_KINDS.map(({ key, label, unit }) => {
@@ -108,8 +108,13 @@ export function SelfCheck({ date, auto = false, onResult, fixHint = 'Cần sửa
                   <b>{label}</b>
                   {k.ok == null ? <span className="muted small">chưa kiểm tra được</span>
                     : k.ok ? <b className="d-ok">✓ Đúng</b>
-                      : <b className={k.diff < 0 ? 'd-short' : 'd-over'}>{k.diff < 0 ? 'Thiếu' : 'Dư'} {fmt(Math.abs(k.diff))} {unit}</b>}
+                      : <b className={k.diff < 0 ? 'd-short' : 'd-over'}>⚠ Cần kiểm tra</b>}
                 </div>
+                {k.ok === false && (
+                  <p className={`self-check-diff ${k.diff < 0 ? 'd-short' : 'd-over'}`}>
+                    Số đã nộp {k.diff < 0 ? 'ít' : 'nhiều'} hơn số trên HĐ trong PMV {fmt(Math.abs(k.diff))} {unit}
+                  </p>
+                )}
                 <div className="self-check-kind-nums muted small">
                   Bạn ghi <b>{fmt(k.reported)} {unit}</b> · theo hóa đơn <b>{k.expected == null ? '—' : `${fmt(k.expected)} ${unit}`}</b>
                   {key === 'nhanTron' && k.ok && k.diff !== 0 && ` · lệch ${fmt(Math.abs(k.diff))} chỉ do làm tròn (dưới 0,1 chỉ nên tính là đúng)`}
