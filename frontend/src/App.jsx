@@ -8,10 +8,12 @@ import Admin from './pages/Admin.jsx';
 import SalesReport from './pages/SalesReport.jsx';
 import SalesCheck from './pages/SalesCheck.jsx';
 import PmvCheck from './pages/PmvCheck.jsx';
+import Rating from './pages/Rating.jsx';
+import RatingResults from './pages/RatingResults.jsx';
 
 export default function App() {
   const [auth, setAuth] = useState(() => session.get());
-  // home | report | sales | check | mine | edit | admin | pmv (admin: Đối chiếu nhẫn tròn 9999)
+  // home | report | sales | check | rate | mine | edit | admin | pmv, ratings (admin)
   const [view, setView] = useState('home');
   const [editing, setEditing] = useState(null);
 
@@ -39,6 +41,8 @@ export default function App() {
 
   if (view === 'admin' && isAdmin) return <Admin onBack={home} />;
   if (view === 'pmv' && isAdmin) return <PmvCheck onBack={home} />;
+  if (view === 'ratings' && isAdmin) return <RatingResults onBack={home} />;
+  if (view === 'rate' && !isAdmin) return <Rating onBack={home} />;
   if (view === 'sales') return <SalesReport user={auth.user} onBack={home} />;
   if (view === 'check') return <SalesCheck onBack={home} onOpenSales={() => setView('sales')} />;
   if (view === 'report') return <StaffReport user={auth.user} onBack={home} onOpenMine={mine} onEdit={edit} />;
@@ -55,6 +59,7 @@ export default function App() {
       onOpenMine={mine}
       onOpenAdmin={isAdmin ? () => setView('admin') : undefined}
       onOpenPmv={isAdmin ? () => setView('pmv') : undefined}
+      onOpenVote={() => setView(isAdmin ? 'ratings' : 'rate')}
       onLogout={logout}
     />
   );

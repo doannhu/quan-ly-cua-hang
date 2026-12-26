@@ -768,3 +768,60 @@ button.sale-kind { width: 100%; text-align: left; }
 .ms-day-date { font-weight: 600; width: 44px; flex: none; }
 .ms-day-kinds { flex: 1; display: flex; gap: 12px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .ms-days .saved-day-result { margin: 4px 0 6px; }
+
+/* đánh giá đồng nghiệp */
+.vote-summary b { font-size: 17px; }
+.vote-summary p { margin: 6px 0 0; }
+.vote-pos { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vote-bar { height: 10px; border-radius: 5px; background: var(--fill); overflow: hidden; }
+.vote-bar span { display: block; height: 100%; border-radius: 5px; background: var(--series-1, var(--blue)); }
+.page.has-bottom-bar { padding-bottom: calc(env(safe-area-inset-bottom) + 90px); }
+
+.rate-person { width: 100%; text-align: left; gap: 10px; }
+.rate-person .row-label { flex: 1; }
+.rate-person .chevron { color: var(--muted); }
+.rate-scale { margin-top: -4px; }
+.rate-cat { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.rate-cat-label { font-size: 15px; font-weight: 600; }
+.rate-scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.rate-score { height: 44px; border-radius: 12px; background: var(--fill); color: var(--text); font-size: 18px; font-weight: 600; }
+.rate-score.on { background: var(--blue); color: #fff; }
+.rate-chosen { min-height: 16px; }
+.rate-note { padding: 10px 12px; }
+.rate-note textarea { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 10px; border: 0; background: var(--fill); color: var(--text); font: inherit; font-size: 16px; resize: vertical; }
+.rate-cancel { background: var(--fill); color: var(--text); padding: 12px 18px; border-radius: 14px; }
+.rate-result { width: 100%; text-align: left; display: grid !important; grid-template-columns: 22px minmax(0, 1fr) 64px 48px 10px; gap: 8px; align-items: center; }
+.rate-result-name { display: flex; flex-direction: column; min-width: 0; }
+.rate-result.top .vote-pos { color: #f2a600; font-size: 17px; }
+.rate-avg { text-align: right; font-variant-numeric: tabular-nums; }
+.rate-result .chevron { color: var(--muted); }
+.rate-detail { padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 8px; }
+.rate-detail-cat { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.rate-detail-val { display: grid; grid-template-columns: 1fr 40px; gap: 8px; align-items: center; }
+.rate-detail-val b { text-align: right; font-variant-numeric: tabular-nums; }
+.rate-notes { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.rate-notes li { padding: 8px 10px; border-radius: 10px; background: var(--card); }
+.rate-nonote { margin: 4px 0 0; }
+/* thưởng theo đánh giá */
+.rb-form { display: flex; flex-direction: column; gap: 12px; }
+.rb-step { padding: 8px 0; border-radius: 10px; background: var(--fill); color: var(--text); font-weight: 600; }
+.rb-step.on { background: var(--blue); color: #fff; }
+.rb-hint { margin: 0; }
+.rb-save { margin-top: 0; }
+.rb-row { gap: 10px; }
+.rb-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rb-total { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rb-sum { background: var(--fill); }
+
+.rate-shift-head { width: 100%; text-align: left; gap: 10px; }
+.rate-shift-head .chevron { color: var(--muted); }
+.rate-shift-body { padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+.rate-shift-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rate-shift-pick { display: grid; grid-template-columns: 64px 64px; gap: 6px; }
+.rate-shift-note { margin: 0 0 8px; }
+.rb-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
+.rb-line b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rb-strong { font-size: 17px; font-weight: 600; }
+.rb-pct { display: flex; align-items: center; gap: 6px; }
+.rb-pct input { width: 64px; padding: 8px 10px; border-radius: 10px; background: var(--fill); font-size: 17px; text-align: right; }
+.rate-detail-sum { padding-bottom: 8px; border-bottom: 0.5px solid var(--sep); }

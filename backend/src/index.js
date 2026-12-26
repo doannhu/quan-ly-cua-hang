@@ -11,6 +11,7 @@ import uploadRoutes from './routes/uploads.js';
 import comparisonRoutes from './routes/comparison.js';
 import templateRoutes from './routes/templates.js';
 import salesRoutes from './routes/sales.js';
+import ratingRoutes from './routes/ratings.js';
 import { openapi } from './openapi.js';
 
 const repos = await connectDb(config);
@@ -35,6 +36,7 @@ app.use('/api', reportRoutes(repos));
 app.use('/api', comparisonRoutes(repos));
 app.use('/api', templateRoutes(repos));
 app.use('/api', salesRoutes(repos));
+app.use('/api', ratingRoutes(repos));
 
 // AI-agent friendly read-only helpers
 app.get('/api/ai/stores', adminOrAiKey, async (_req, res) => res.json(await loadCatalog(repos)));
