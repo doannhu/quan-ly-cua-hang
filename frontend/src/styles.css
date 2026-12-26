@@ -825,3 +825,8 @@ button.sale-kind { width: 100%; text-align: left; }
 .rb-pct { display: flex; align-items: center; gap: 6px; }
 .rb-pct input { width: 64px; padding: 8px 10px; border-radius: 10px; background: var(--fill); font-size: 17px; text-align: right; }
 .rate-detail-sum { padding-bottom: 8px; border-bottom: 0.5px solid var(--sep); }
+.d-warn { color: var(--warn); }
+.rate-submit-info { flex: 1; }
+.rate-lock { display: flex; align-items: center; gap: 12px; }
+.rate-lock.on { background: var(--fill); }
+.rate-lock-btn { flex: none; padding: 8px 14px; }

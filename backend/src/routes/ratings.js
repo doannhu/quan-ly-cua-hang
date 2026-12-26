@@ -6,9 +6,12 @@ import { KINDS, DEFAULT_BONUS, bonusOf, round3 } from './sales.js';
 
 // Đánh giá đồng nghiệp: each month every listed staff member rates each colleague (never themselves) from 1 to 5 on
 // every category, with an optional note about that colleague. One document per rater, colleague and month:
-// { raterId, raterName, targetId, month: 'YYYY-MM', scores: { [category]: 1..5 }, note, createdAt, updatedAt }.
-// A rating can be changed until the month ends; earlier months are closed. Staff only see their own ratings; the admin
-// sees averages, how many rated each person, the notes (without who wrote them) and who has rated how many colleagues.
+// { raterId, raterName, targetId, month: 'YYYY-MM', scores: { [category]: 1..5 }, note, createdAt, updatedAt,
+//   submitted: { scores, note, at } }.
+// Staff pick the month (this one or earlier) and save each rating as a draft; once every colleague is rated they nộp
+// the month, which copies the drafts into `submitted` — only that counts for the admin. They can change ratings and
+// nộp again until the admin chốt the month (settings `ratingLock:YYYY-MM`, which also keeps the results as they were).
+// Staff only see their own ratings; the admin sees averages, the notes (without who wrote them) and who has nộp.
 export const RATING_CATEGORIES = [
   { key: 'hoTro', label: 'Chủ động hỗ trợ đồng nghiệp' },
   { key: 'trachNhiem', label: 'Có tinh thần trách nhiệm' },
@@ -109,20 +112,43 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
     return [...byUser.values()].reduce((t, l) => t + bonusOf(kindsOf(l), rates), 0);
   };
 
-  // GET /api/ratings/mine — this month's categories and scale, and every colleague with one's own rating of them
+  const stampNow = () => { const at = nowParts(); return `${at.date} ${at.time}`; };
+  const setting = async (k) => (await settings.find({ key: k }))[0] || null;
+  const upsertSetting = async (k, patch) => {
+    const cur = await setting(k);
+    if (cur) await settings.update(cur.id, patch);
+    else await settings.insert({ key: k, ...patch });
+  };
+  // a month the admin has chốt (closed): { lockedAt, lockedBy, snapshot } or null
+  const lockOf = async (month) => {
+    const d = await setting(`ratingLock:${month}`);
+    return d?.locked ? d : null;
+  };
+  const sameRating = (a, b) => !!a && !!b && a.note === b.note && RATING_CATEGORIES.every(({ key: k }) => a.scores[k] === b.scores[k]);
+  const monthOf = (q) => (MONTH.test(q || '') && q <= thisMonth() ? q : thisMonth());
+  const closed = (res) => res.status(409).json({ error: 'Tháng này đã chốt, không sửa được nữa' });
+
+  // GET /api/ratings/mine?month=YYYY-MM (default this month, no later) — the month's categories and scale, every
+  // colleague with one's own rating of them (the draft, and whether it differs from what was nộp), and whether the
+  // month has been nộp and is chốt
   r.get('/ratings/mine', requireAuth, async (req, res) => {
-    const month = thisMonth();
-    const list = await staffList();
-    const mine = await ratings.find({ month, raterId: req.user.id });
+    const month = monthOf(req.query.month);
+    const [list, mine, sub, lock] = await Promise.all([
+      staffList(), ratings.find({ month, raterId: req.user.id }), setting(`ratingSubmit:${month}:${req.user.id}`), lockOf(month),
+    ]);
     const of = new Map(mine.map((x) => [x.targetId, x]));
+    const colleagues = list.filter((c) => c.id !== req.user.id).map((c) => {
+      const x = of.get(c.id);
+      return { ...c, rating: pub(x) || null, changed: !!x && !sameRating(x, x.submitted) };
+    });
     res.json({
-      month, categories: RATING_CATEGORIES, scale: RATING_SCALE, canRate: list.some((c) => c.id === req.user.id),
-      colleagues: list.filter((c) => c.id !== req.user.id).map((c) => ({ ...c, rating: pub(of.get(c.id)) || null })),
+      month, thisMonth: thisMonth(), categories: RATING_CATEGORIES, scale: RATING_SCALE, canRate: list.some((c) => c.id === req.user.id),
+      colleagues, submittedAt: sub?.submittedAt || null, locked: !!lock,
     });
   });
 
-  // PUT /api/ratings/mine/:targetId { scores: { [category]: 1..5 } (all), note? } — rate a colleague this month, or
-  // change that rating
+  // PUT /api/ratings/mine/:targetId { month?, scores: { [category]: 1..5 } (all), note? } — save (as a draft) one's
+  // rating of a colleague for a month up to this one, unless that month is chốt. It counts once the month is nộp.
   r.put('/ratings/mine/:targetId', requireAuth, async (req, res) => {
     const list = await staffList();
     const ids = new Set(list.map((c) => c.id));
@@ -130,11 +156,12 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
     const targetId = req.params.targetId;
     if (targetId === req.user.id) return res.status(400).json({ error: 'Không tự đánh giá cho mình' });
     if (!ids.has(targetId)) return res.status(400).json({ error: 'Người được đánh giá không có trong danh sách' });
-    const b = z.object({ scores: scoresInput, note: z.string().trim().max(500).default('') }).safeParse(req.body);
+    const b = z.object({ month: z.string().regex(MONTH).optional(), scores: scoresInput, note: z.string().trim().max(500).default('') }).safeParse(req.body);
     if (!b.success) return res.status(400).json({ error: 'Cần chấm đủ 5 mục, mỗi mục từ 1 đến 5 điểm' });
-    const at = nowParts();
-    const stamp = `${at.date} ${at.time}`;
-    const month = at.date.slice(0, 7);
+    const month = b.data.month || thisMonth();
+    if (month > thisMonth()) return res.status(400).json({ error: 'Chưa đến tháng này' });
+    if (await lockOf(month)) return closed(res);
+    const stamp = stampNow();
     const [old] = await ratings.find({ month, raterId: req.user.id, targetId });
     if (old) await ratings.update(old.id, { scores: b.data.scores, note: b.data.note, updatedAt: stamp });
     else {
@@ -142,50 +169,86 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
         scores: b.data.scores, note: b.data.note, createdAt: stamp, updatedAt: stamp });
     }
     const [saved] = await ratings.find({ month, raterId: req.user.id, targetId });
-    res.json({ targetId, rating: pub(saved) });
+    res.json({ targetId, rating: pub(saved), changed: !sameRating(saved, saved.submitted) });
   });
 
-  // GET /api/admin/ratings?month=YYYY-MM (default this month) — admin only: per listed staff member (best average
-  // first) how many colleagues rated them, the average per category and overall, and the notes about them (newest
-  // first, without who wrote them); per staff member how many colleagues they have rated.
-  r.get('/admin/ratings', [requireAuth, requireRole('admin')], async (req, res) => {
-    const month = MONTH.test(req.query.month || '') ? req.query.month : thisMonth();
+  // POST /api/ratings/mine/submit { month } — nộp: once every colleague is rated, the month's drafts become what counts
+  // (each rating keeps a copy: submitted { scores, note, at }). Can be done again after changes, until chốt.
+  r.post('/ratings/mine/submit', requireAuth, async (req, res) => {
+    const list = await staffList();
+    if (!list.some((c) => c.id === req.user.id)) return res.status(403).json({ error: 'Tài khoản của bạn không có trong danh sách đánh giá' });
+    const month = MONTH.test(req.body?.month || '') ? req.body.month : thisMonth();
+    if (month > thisMonth()) return res.status(400).json({ error: 'Chưa đến tháng này' });
+    if (await lockOf(month)) return closed(res);
+    const mine = await ratings.find({ month, raterId: req.user.id });
+    const of = new Map(mine.map((x) => [x.targetId, x]));
+    const missing = list.filter((c) => c.id !== req.user.id && !of.has(c.id));
+    if (missing.length) return res.status(400).json({ error: `Còn ${missing.length} đồng nghiệp chưa đánh giá: ${missing.map((c) => c.name).join(', ')}` });
+    const stamp = stampNow();
+    for (const x of mine) await ratings.update(x.id, { submitted: { scores: x.scores, note: x.note || '', at: stamp } });
+    await upsertSetting(`ratingSubmit:${month}:${req.user.id}`, { submittedAt: stamp, count: mine.length });
+    res.json({ ok: true, submittedAt: stamp });
+  });
+
+  // the admin's view of a month, from what was nộp: per listed staff member (best first) the scores, per-shift
+  // averages and notes (newest first, without who wrote them), who has nộp (and changed since), and the bonus
+  const adminView = async (month) => {
     const list = await staffList();
     const ids = new Set(list.map((c) => c.id));
-    const all = (await ratings.find({ month })).filter((x) => ids.has(x.raterId) && ids.has(x.targetId));
+    const raw = (await ratings.find({ month })).filter((x) => ids.has(x.raterId) && ids.has(x.targetId));
+    const all = raw.filter((x) => x.submitted).map((x) => ({ raterId: x.raterId, targetId: x.targetId, scores: x.submitted.scores, note: x.submitted.note, updatedAt: x.submitted.at }));
+    const subs = new Map((await settings.find({})).filter((x) => (x.key || '').startsWith(`ratingSubmit:${month}:`)).map((x) => [x.key.slice(21), x]));
     const shifts = await shiftsFor(month, ids);
     const staff = list.map((c) => ({
       id: c.id, name: c.name, ...scoreOf(all.filter((x) => x.targetId === c.id), shifts),
       notes: all.filter((x) => x.targetId === c.id && x.note).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((x) => ({ text: x.note, at: x.updatedAt })),
-      rated: all.filter((x) => x.raterId === c.id).length,
+      rated: raw.filter((x) => x.raterId === c.id).length,
+      submittedAt: subs.get(c.id)?.submittedAt || null,
+      changed: raw.some((x) => x.raterId === c.id && !sameRating(x, x.submitted)),
       shift: shifts?.shiftOf.get(c.id) || null,
     })).sort((a, b) => (b.overall ?? -1) - (a.overall ?? -1) || a.name.localeCompare(b.name, 'vi'));
-    const [cfg] = await settings.find({ key: `ratingBonus:${month}` });
+    const cfg = await setting(`ratingBonus:${month}`);
     const percent = typeof cfg?.percent === 'number' ? cfg.percent : DEFAULT_BONUS_PERCENT;
     const today = nowParts().date;
     const upTo = month === today.slice(0, 7) ? today : `${month}-31`;
     const salesBonus = await salesBonusOf(month, upTo);
     const pool = Math.floor((salesBonus * percent) / 100);
-    res.json({
+    return {
       month, categories: RATING_CATEGORIES, scale: RATING_SCALE, staff, colleagues: list.length - 1, ratings: all.length,
       shifts: shifts && { shift1: shifts.shift1, shift2: shifts.shift2, fromMonth: shifts.fromMonth, updatedAt: shifts.updatedAt },
       bonus: {
         salesBonus, percent, pool, upTo: month === today.slice(0, 7) ? today : null, updatedAt: cfg?.updatedAt || null,
         ...splitBonus(staff, pool),
       },
-    });
+    };
+  };
+
+  // GET /api/admin/ratings?month=YYYY-MM (default this month) — admin only: the month's results; a chốt month shows
+  // what was saved when it was chốt
+  r.get('/admin/ratings', [requireAuth, requireRole('admin')], async (req, res) => {
+    const month = MONTH.test(req.query.month || '') ? req.query.month : thisMonth();
+    const lock = await lockOf(month);
+    if (lock?.snapshot) return res.json({ ...lock.snapshot, lock: { at: lock.lockedAt, by: lock.lockedBy } });
+    res.json({ ...(await adminView(month)), lock: null });
+  });
+
+  // PUT /api/admin/ratings/lock { month, locked } — admin only: chốt a month (saves its results as they are now; staff
+  // can no longer change or nộp it) or open it again
+  r.put('/admin/ratings/lock', [requireAuth, requireRole('admin')], async (req, res) => {
+    const b = z.object({ month: z.string().regex(MONTH), locked: z.boolean() }).safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
+    const k = `ratingLock:${b.data.month}`;
+    if (b.data.locked) await upsertSetting(k, { locked: true, lockedAt: stampNow(), lockedBy: req.user.name, snapshot: await adminView(b.data.month) });
+    else await upsertSetting(k, { locked: false, snapshot: null, openedAt: stampNow(), openedBy: req.user.name });
+    res.json({ ok: true });
   });
 
   // PUT /api/admin/ratings/bonus { month, percent } — admin only: the share of the month's thưởng bán hàng paid out
   r.put('/admin/ratings/bonus', [requireAuth, requireRole('admin')], async (req, res) => {
     const b = bonusInput.safeParse(req.body);
     if (!b.success) return res.status(400).json({ error: 'Tỷ lệ trích thưởng không hợp lệ' });
-    const k = `ratingBonus:${b.data.month}`;
-    const at = nowParts();
-    const patch = { percent: b.data.percent, updatedAt: `${at.date} ${at.time}`, updatedBy: req.user.name };
-    const [cur] = await settings.find({ key: k });
-    if (cur) await settings.update(cur.id, patch);
-    else await settings.insert({ key: k, ...patch });
+    if (await lockOf(b.data.month)) return closed(res);
+    await upsertSetting(`ratingBonus:${b.data.month}`, { percent: b.data.percent, updatedAt: stampNow(), updatedBy: req.user.name });
     res.json({ ok: true });
   });
 
@@ -194,18 +257,14 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
   r.put('/admin/ratings/shifts', [requireAuth, requireRole('admin')], async (req, res) => {
     const b = shiftsInput.safeParse(req.body);
     if (!b.success) return res.status(400).json({ error: 'Danh sách ca không hợp lệ' });
+    if (await lockOf(b.data.month)) return closed(res);
     const ids = new Set((await staffList()).map((c) => c.id));
     const { month, shift1, shift2 } = b.data;
     if ([...shift1, ...shift2].some((id) => !ids.has(id))) return res.status(400).json({ error: 'Có người không thuộc danh sách đánh giá' });
     if (shift1.some((id) => shift2.includes(id)) || new Set(shift1).size !== shift1.length || new Set(shift2).size !== shift2.length) {
       return res.status(400).json({ error: 'Mỗi người chỉ thuộc một ca' });
     }
-    const k = `ratingShifts:${month}`;
-    const at = nowParts();
-    const patch = { shift1, shift2, updatedAt: `${at.date} ${at.time}`, updatedBy: req.user.name };
-    const [cur] = await settings.find({ key: k });
-    if (cur) await settings.update(cur.id, patch);
-    else await settings.insert({ key: k, ...patch });
+    await upsertSetting(`ratingShifts:${month}`, { shift1, shift2, updatedAt: stampNow(), updatedBy: req.user.name });
     res.json({ ok: true });
   });
 

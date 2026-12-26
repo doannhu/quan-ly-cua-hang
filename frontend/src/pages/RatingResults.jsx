@@ -28,7 +28,7 @@ const money = (n) => `${(n || 0).toLocaleString('vi-VN')}đ`;
 // Thưởng theo đánh giá: a share (default 20%) of the month's thưởng bán hàng, up to today for this month, paid per
 // point — points = the sum of the 5 category scores (5–25), X = pool / everyone's points, bonus = points × X
 // (PUT /admin/ratings/bonus saves the share).
-function BonusSplit({ month, bonus, onSaved, ask }) {
+function BonusSplit({ month, bonus, onSaved, ask, locked }) {
   const [percent, setPercent] = useState(String(bonus.percent));
   const [busy, setBusy] = useState(false);
   const pct = Number(String(percent).replace(',', '.'));
@@ -51,7 +51,7 @@ function BonusSplit({ month, bonus, onSaved, ask }) {
         <label className="rb-line">
           <span>Trích để thưởng theo đánh giá</span>
           <span className="rb-pct">
-            <input inputMode="decimal" value={percent} onChange={(e) => setPercent(e.target.value.replace(/[^\d.,]/g, '').slice(0, 5))} aria-label="Tỷ lệ trích (%)" />
+            <input inputMode="decimal" disabled={locked} value={percent} onChange={(e) => setPercent(e.target.value.replace(/[^\d.,]/g, '').slice(0, 5))} aria-label="Tỷ lệ trích (%)" />
             <span>%</span>
           </span>
         </label>
@@ -61,9 +61,9 @@ function BonusSplit({ month, bonus, onSaved, ask }) {
         </div>
         <p className="muted small rb-hint">
           Điểm của mỗi người = tổng điểm 5 mục (từ 5 đến 25). Thưởng = điểm × X, làm tròn xuống 1.000đ. Người chưa ai chấm
-          tính bằng điểm trung bình của cả nhóm.{bonus.upTo && ' Tháng đang chạy nên quỹ còn tăng theo số hàng bán.'}
+          tính bằng điểm trung bình của cả nhóm.{locked ? ' Đã chốt: số tiền giữ như lúc chốt.' : bonus.upTo && ' Tháng đang chạy nên quỹ còn tăng theo số hàng bán.'}
         </p>
-        <button className="btn primary block rb-save" disabled={busy || !changed} onClick={save}>{busy ? 'Đang lưu…' : changed ? 'Lưu và tính lại' : 'Đã lưu'}</button>
+        {!locked && <button className="btn primary block rb-save" disabled={busy || !changed} onClick={save}>{busy ? 'Đang lưu…' : changed ? 'Lưu và tính lại' : 'Đã lưu'}</button>}
       </div>
       {bonus.pool > 0 && (
         <div className="group">
@@ -90,7 +90,7 @@ function BonusSplit({ month, bonus, onSaved, ask }) {
 
 // Chia ca: put each person in ca 1 or ca 2 (PUT /admin/ratings/shifts). The score is then (TB ca 1 + TB ca 2) / 2.
 // Saved for the month shown and used for later months until changed.
-function ShiftEditor({ month, staff, shifts, onSaved, ask }) {
+function ShiftEditor({ month, staff, shifts, onSaved, ask, locked }) {
   const init = () => Object.fromEntries(staff.map((s) => [s.id, s.shift || 0]));
   const [pick, setPick] = useState(init);
   const [busy, setBusy] = useState(false);
@@ -130,7 +130,7 @@ function ShiftEditor({ month, staff, shifts, onSaved, ask }) {
                 <span>{s.name}</span>
                 <span className="rate-shift-pick">
                   {[1, 2].map((n) => (
-                    <button key={n} type="button" className={`rb-step${pick[s.id] === n ? ' on' : ''}`}
+                    <button key={n} type="button" disabled={locked} className={`rb-step${pick[s.id] === n ? ' on' : ''}`}
                       onClick={() => setPick({ ...pick, [s.id]: pick[s.id] === n ? 0 : n })}>Ca {n}</button>
                   ))}
                 </span>
@@ -140,7 +140,7 @@ function ShiftEditor({ month, staff, shifts, onSaved, ask }) {
               Ca 1: {count(1)} người · Ca 2: {count(2)} người{none.length > 0 && ` · chưa xếp ca: ${none.map((s) => s.name).join(', ')} (điểm họ chấm cho người khác sẽ không được tính)`}.
               Lưu cho tháng {Number(m)}/{y} và các tháng sau cho đến khi đổi.
             </p>
-            <button className="btn primary block rb-save" disabled={busy || !changed} onClick={save}>{busy ? 'Đang lưu…' : changed ? 'Lưu chia ca và tính lại' : 'Đã lưu'}</button>
+            {!locked && <button className="btn primary block rb-save" disabled={busy || !changed} onClick={save}>{busy ? 'Đang lưu…' : changed ? 'Lưu chia ca và tính lại' : 'Đã lưu'}</button>}
           </div>
         )}
       </div>
@@ -159,7 +159,27 @@ export default function RatingResults({ onBack }) {
   useEffect(() => { setData(null); setOpen(null); load(); }, [month]);
   useEffect(() => { if (round) load(); }, [round]);
   const [y, m] = month.split('-');
-  const notDone = data ? data.staff.filter((s) => s.rated < data.colleagues) : [];
+  const notSubmitted = data ? data.staff.filter((s) => !s.submittedAt) : [];
+  const changedSince = data ? data.staff.filter((s) => s.submittedAt && s.changed) : [];
+  const [lockBusy, setLockBusy] = useState(false);
+  const setLock = async (locked) => {
+    setLockBusy(true);
+    try {
+      await api.put('/admin/ratings/lock', { month, locked });
+      await load();
+    } catch (e) { ask({ title: 'Lỗi', message: e.message, actions: [{ label: 'OK', style: 'bold' }] }); } finally { setLockBusy(false); }
+  };
+  const askLock = () => ask({
+    title: `Chốt tháng ${Number(m)}/${y}?`,
+    message: `Nhân viên sẽ không sửa hoặc nộp được đánh giá tháng này nữa. Điểm và thưởng được giữ như hiện tại${notSubmitted.length ? `; ${notSubmitted.length} người chưa nộp sẽ không được tính` : ''}. Bạn có thể mở lại sau.`,
+    actions: [{ label: 'Huỷ' }, { label: 'Chốt tháng', style: 'bold', onClick: () => setLock(true) }],
+  });
+  const askUnlock = () => ask({
+    title: `Mở lại tháng ${Number(m)}/${y}?`,
+    message: 'Nhân viên sửa và nộp lại được. Điểm và thưởng sẽ tính lại theo dữ liệu mới nhất.',
+    actions: [{ label: 'Huỷ' }, { label: 'Mở lại', style: 'bold', onClick: () => setLock(false) }],
+  });
+  const locked = !!data?.lock;
   let rank = 0;
   let last = null;
   return (
@@ -180,11 +200,27 @@ export default function RatingResults({ onBack }) {
       {data && (
         <>
           <div className="group pad vote-summary">
-            <b>{data.staff.length - notDone.length}/{data.staff.length} nhân viên đã đánh giá đủ {data.colleagues} đồng nghiệp</b>
-            {notDone.length > 0 && (
-              <p className="muted small">Chưa đủ: {notDone.map((s) => `${s.name} (${s.rated}/${data.colleagues})`).join(', ')}</p>
+            <b>{data.staff.length - notSubmitted.length}/{data.staff.length} nhân viên đã nộp đánh giá</b>
+            {notSubmitted.length > 0 && (
+              <p className="muted small">Chưa nộp: {notSubmitted.map((s) => `${s.name} (đã chấm ${s.rated}/${data.colleagues})`).join(', ')}</p>
             )}
-            <p className="muted small">Thang điểm: {data.scale.map((s) => `${s.value} ${s.label}`).join(' · ')}</p>
+            {changedSince.length > 0 && (
+              <p className="muted small">Đã sửa nhưng chưa nộp lại (đang tính bản đã nộp): {changedSince.map((s) => s.name).join(', ')}</p>
+            )}
+            <p className="muted small">Chỉ tính đánh giá đã nộp. Thang điểm: {data.scale.map((s) => `${s.value} ${s.label}`).join(' · ')}</p>
+          </div>
+          <div className={`group pad rate-lock${locked ? ' on' : ''}`}>
+            <span className="rb-name">
+              <b>{locked ? `🔒 Đã chốt tháng ${Number(m)}/${y}` : 'Chưa chốt tháng'}</b>
+              <span className="muted small">
+                {locked
+                  ? `Chốt lúc ${data.lock.at.slice(8, 10)}/${data.lock.at.slice(5, 7)} ${data.lock.at.slice(11, 16)}. Điểm và thưởng giữ như lúc chốt.`
+                  : 'Nhân viên còn sửa và nộp lại được. Chốt khi đã đủ để giữ nguyên điểm và thưởng.'}
+              </span>
+            </span>
+            <button className={`btn ${locked ? '' : 'primary'} rate-lock-btn`} disabled={lockBusy} onClick={locked ? askUnlock : askLock}>
+              {lockBusy ? '…' : locked ? 'Mở lại' : 'Chốt tháng'}
+            </button>
           </div>
 
           <h3 className="group-title">Xếp hạng theo tổng điểm 5 mục (tối đa 25) · bấm để xem điểm trung bình và ghi chú</h3>
@@ -244,8 +280,8 @@ export default function RatingResults({ onBack }) {
               ? 'Điểm mỗi mục = (điểm trung bình ca 1 chấm + điểm trung bình ca 2 chấm) / 2.'
               : 'Điểm mỗi mục là điểm trung bình của các đồng nghiệp đã chấm.'} Kết quả không cho biết ai chấm ai.
           </p>
-          <ShiftEditor key={`${month}-${data.shifts?.updatedAt}`} month={month} staff={data.staff} shifts={data.shifts} ask={ask} onSaved={() => setRound((n) => n + 1)} />
-          <BonusSplit key={`${month}-${data.bonus.updatedAt}`} month={month} bonus={data.bonus} ask={ask} onSaved={() => setRound((n) => n + 1)} />
+          <ShiftEditor key={`${month}-${data.shifts?.updatedAt}`} month={month} staff={data.staff} shifts={data.shifts} locked={locked} ask={ask} onSaved={() => setRound((n) => n + 1)} />
+          <BonusSplit key={`${month}-${data.bonus.updatedAt}`} month={month} bonus={data.bonus} locked={locked} ask={ask} onSaved={() => setRound((n) => n + 1)} />
         </>
       )}
       {dialog}

@@ -56,7 +56,7 @@ export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck
           <span className="menu-icon" style={{ background: '#ff2d55' }}><UsersIcon size={22} /></span>
           <span className="menu-text">
             <b>Đánh giá đồng nghiệp</b>
-            <span className="muted small">Chấm điểm 1–5 cho đồng nghiệp tháng này</span>
+            <span className="muted small">Chấm điểm 1–5 cho đồng nghiệp theo tháng</span>
           </span>
           <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
         </button>
