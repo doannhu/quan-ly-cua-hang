@@ -3,6 +3,9 @@ import { api } from '../api.js';
 import { CalendarIcon, ChartIcon, PencilIcon, StoreIcon, TrashIcon, UsersIcon } from '../components/icons.jsx';
 import { CounterBadge, Picker, SHIFTS, Segmented, counterColors, fmt, fmtDate, shiftLabel, useDialog } from '../components/ui.jsx';
 import Comparison from './Comparison.jsx';
+import SalesDashboard from './SalesDashboard.jsx';
+import SalesTrend from './SalesTrend.jsx';
+import { SALE_KINDS } from './SalesReport.jsx';
 
 const info = (title, message) => ({ title, message, actions: [{ label: 'OK', style: 'bold' }] });
 // a report row worth listing: counted something, or has a note/photos (rows left at 0 are skipped)
@@ -35,10 +38,12 @@ export default function Admin({ onBack }) {
       {tab === 'reports' && (
         <>
           <div className="view-switch">
-            <Segmented options={[{ value: 'list', label: 'Báo cáo đếm' }, { value: 'compare', label: 'So sánh tồn' }]}
+            <Segmented options={[{ value: 'list', label: 'Báo cáo đếm' }, { value: 'compare', label: 'So sánh tồn' }, { value: 'sales', label: 'Bán hàng' }]}
               value={reportView} onChange={setReportView} />
           </div>
-          {reportView === 'list' ? <Reports ask={ask} fail={fail} /> : <Comparison ask={ask} fail={fail} />}
+          {reportView === 'list' && <Reports ask={ask} fail={fail} />}
+          {reportView === 'compare' && <Comparison ask={ask} fail={fail} />}
+          {reportView === 'sales' && <Sales ask={ask} fail={fail} />}
         </>
       )}
       {tab === 'staff' && <Staff ask={ask} fail={fail} />}
@@ -53,6 +58,377 @@ export default function Admin({ onBack }) {
       {dialog}
     </main>
   );
+}
+
+/* ---------------- Bán hàng ---------------- */
+// Per staff member: nữ trang + nhẫn tròn 9999 sold on the chosen day (tap to see per shift, kind and contract numbers)
+// and the total from the 1st of that month to that day.
+const money = (n) => `${fmt(n)}đ`;
+// "Nữ trang 12 món · Nhẫn tròn 9999 5,2 chỉ" for { nuTrang, nhanTron } (numbers or { qty })
+const kindLine = (x) => SALE_KINDS.map(({ key, label, unit }) => `${label} ${fmt(x?.[key]?.qty ?? x?.[key] ?? 0)} ${unit}`).join(' · ');
+// one staff member's day per kind, from the day's entries
+const dayKinds = (u) => Object.fromEntries(SALE_KINDS.map(({ key }) => [key, Math.round(u.entries.reduce((t, e) => t + (e[key]?.qty || 0), 0) * 1000) / 1000]));
+// all staff added up per kind: nữ trang (món) and nhẫn tròn 9999 (chỉ); pick(u) gives one staff member's { nuTrang, nhanTron }
+const kindTotal = (rows, pick) => Object.fromEntries(['nuTrang', 'nhanTron'].map((k) => [k, Math.round(rows.reduce((t, u) => t + (pick(u)?.[k] || 0), 0) * 1000) / 1000]));
+const KindTotal = ({ k }) => (
+  <span className="kind-total"><span><b>{fmt(k.nuTrang)}</b> món</span><span><b>{fmt(k.nhanTron)}</b> chỉ</span></span>
+);
+function Sales({ ask, fail }) {
+  const [date, setDate] = useState(today());
+  const [data, setData] = useState(null);
+  const [check, setCheck] = useState(null); // GET /admin/sales/check: staff sales vs BC008 Ca 2, per store
+  const [open, setOpen] = useState(null);
+  const load = () => api.get(`/admin/sales?date=${date}`).then(setData).catch(fail);
+  useEffect(() => {
+    setData(null);
+    setCheck(null);
+    load();
+    api.get(`/admin/sales/check?date=${date}`).then(setCheck).catch(fail);
+  }, [date]);
+  // after a change: the day's rows, the dashboard and the check again
+  const reload = () => {
+    load();
+    api.get(`/admin/sales/check?date=${date}`).then(setCheck).catch(fail);
+  };
+  const isToday = date === today();
+  return (
+    <>
+      <div className="group">
+        <div className="row"><span className="row-label">Ngày</span><input type="date" value={date} max={today()} onChange={(e) => e.target.value && setDate(e.target.value)} /></div>
+      </div>
+      {!data && <p className="muted center">Đang tải…</p>}
+      {data && (
+        <>
+          <div className="stats sale-stats">
+            <div className="stat"><span className="stat-shift">{isToday ? 'Hôm nay' : fmtDate(date)}</span><KindTotal k={kindTotal(data.rows, (u) => u.daily?.find((d) => d.date === date))} /><span className="muted">Thưởng {money(data.dayBonus)}</span></div>
+            <div className="stat"><span className="stat-shift">Từ {fmtDate(data.from).slice(0, 5)} đến {fmtDate(date).slice(0, 5)}</span><KindTotal k={kindTotal(data.rows, (u) => u.monthByKind)} /><span className="muted">Thưởng {money(data.monthBonus)}</span></div>
+          </div>
+          <SalesDashboard data={data} date={date} isToday={isToday} />
+          <SalesTrend rows={data.rows} date={date} />
+          {check && <SalesCheck check={check} />}
+          <DuplicateContracts rows={data.rows} date={date} />
+          <h3 className="group-title">Nhân viên · bán trong ngày / cộng dồn tháng</h3>
+          <div className="group">
+            {!data.rows.length && <p className="muted center pad">Chưa có nhân viên</p>}
+            {data.rows.map((u) => (
+              <div key={u.userId}>
+                <button className="row sale-user" aria-expanded={open === u.userId} disabled={!u.entries.length}
+                  onClick={() => setOpen(open === u.userId ? null : u.userId)}>
+                  <span className="row-label">{u.userName}</span>
+                  <span className="sale-nums">
+                    {SALE_KINDS.map(({ key, unit }) => (
+                      <span key={key} className={`sale-kind-nums${u.entries.length ? '' : ' muted'}`}><b>{fmt(dayKinds(u)[key])}/{fmt(u.monthByKind?.[key])}</b> {unit}</span>
+                    ))}
+                    <span className="muted small">{money(u.dayBonus)}/{money(u.monthBonus)}</span>
+                  </span>
+                </button>
+                {open === u.userId && (
+                  <div className="sale-detail">
+                    {u.entries.map((e) => <SaleEntry key={e.id} e={e} who={u.userName} date={date} ask={ask} fail={fail} onSaved={reload} />)}
+                    <div className="sale-line muted">Tháng: {kindLine(u.monthByKind)}</div>
+                    <div className="sale-line"><span>Thưởng ngày</span><b>{money(u.dayBonus)}</b></div>
+                    <div className="sale-line"><span>Thưởng cộng dồn tháng</span><b>{money(u.monthBonus)}</b></div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <DuplicateScan date={date} ask={ask} fail={fail} onChanged={reload} />
+          <BonusRates rates={data.bonusRates} fail={fail} onSaved={load} />
+        </>
+      )}
+    </>
+  );
+}
+
+// One sales report (a shift) in a staff member's day, with Sửa: the admin corrects the quantities and contract numbers
+// (the staff member's own first numbers stay visible under it once changed), and Xóa: the report is removed and, with
+// none left that day, the staff member can send that day again.
+const contractText = (list) => (list || []).join(', ');
+const contractList = (text) => [...new Set(text.split(/[\s,;]+/).map((c) => c.trim()).filter(Boolean))];
+function SaleEntry({ e, who, date, ask, fail, onSaved }) {
+  const [form, setForm] = useState(null); // { nuTrang: { qty, contracts }, nhanTron: { qty, contracts } } as text while editing
+  const [busy, setBusy] = useState(false);
+  const edit = () => setForm(Object.fromEntries(SALE_KINDS.map(({ key }) => [key, { qty: String(e[key].qty ?? 0), contracts: contractText(e[key].contracts) }])));
+  const set = (key, field) => (ev) => setForm({ ...form, [key]: { ...form[key], [field]: ev.target.value } });
+  const save = async () => {
+    const body = {};
+    for (const { key, label, decimal } of SALE_KINDS) {
+      const qty = Number(String(form[key].qty).replace(',', '.'));
+      if (!Number.isFinite(qty) || qty < 0 || (!decimal && !Number.isInteger(qty))) {
+        return fail(new Error(`${label}: số không hợp lệ${decimal ? '' : ' (số món phải là số nguyên)'}`));
+      }
+      body[key] = { qty, contracts: contractList(form[key].contracts) };
+    }
+    setBusy(true);
+    try { await api.put(`/admin/sales/${e.id}`, body); setForm(null); onSaved(); } catch (err) { fail(err); } finally { setBusy(false); }
+  };
+  const remove = () => ask({
+    title: 'Xóa báo cáo bán hàng?',
+    message: `${who} · Ca ${e.shift} ngày ${fmtDate(date)}: ${kindLine(e)}. Xóa xong không khôi phục được; nhân viên sẽ nộp lại số cho ngày này.`,
+    actions: [{ label: 'Hủy' }, {
+      label: 'Xóa', style: 'danger',
+      onClick: async () => { try { await api.del(`/admin/sales/${e.id}`); onSaved(); } catch (err) { fail(err); } },
+    }],
+  });
+  return (
+    <div className="sale-entry">
+      <div className="sale-line">
+        <b>Ca {e.shift} · {e.storeName}</b>
+        <span className="muted">{e.enteredOn ? `nhập ${fmtDate(e.enteredOn).slice(0, 5)} ` : ''}{e.time}</span>
+      </div>
+      {!form && SALE_KINDS.map(({ key, label, unit }) => (
+        <div key={key}>
+          <div className="sale-line"><span>{label}</span><b>{fmt(e[key].qty)} {unit}</b></div>
+          {e[key].contracts.length > 0 && <div className="muted sale-contracts">HĐ: {e[key].contracts.join(', ')}</div>}
+        </div>
+      ))}
+      {form && (
+        <div className="sale-edit">
+          {SALE_KINDS.map(({ key, label, unit, decimal }) => (
+            <div key={key} className="sale-edit-kind">
+              <label className="sale-line">
+                <span>{label}</span>
+                <span className="sale-qty-input">
+                  <input inputMode={decimal ? 'decimal' : 'numeric'} value={form[key].qty} onChange={set(key, 'qty')} aria-label={`${label} (${unit})`} />
+                  <span className="sale-unit">{unit}</span>
+                </span>
+              </label>
+              <textarea rows={2} value={form[key].contracts} onChange={set(key, 'contracts')} placeholder="Số hóa đơn, cách nhau bằng dấu phẩy"
+                aria-label={`Số hóa đơn ${label}`} />
+            </div>
+          ))}
+          <div className="sale-edit-actions">
+            <button className="btn" onClick={() => setForm(null)} disabled={busy}>Hủy</button>
+            <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
+          </div>
+        </div>
+      )}
+      {!form && (
+        <div className="sale-line sale-edit-meta">
+          <span className="muted small">
+            {e.editCount > 0 && `Đã sửa ${e.editCount} lần${e.editedBy ? ` · ${e.editedBy}` : ''}${e.editedAt ? ` lúc ${fmtDate(e.editedAt.slice(0, 10)).slice(0, 5)} ${e.editedAt.slice(11)}` : ''}`}
+            {e.original && <><br />NV nhập: {kindLine(e.original)}</>}
+          </span>
+          <span className="sale-edit-btns">
+            <button className="btn link sale-edit-btn" onClick={edit}><PencilIcon size={16} /> Sửa</button>
+            <button className="btn link sale-edit-btn danger" onClick={remove}><TrashIcon size={16} /> Xóa</button>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Staff who sent more than one sales report on a day, from the 1st of the month to the chosen day (a report a day is
+// the rule; such days are from before it)
+function DuplicateScan({ date, ask, fail, onChanged }) {
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setRes(null), [date]);
+  const scan = () => {
+    setBusy(true);
+    return api.get(`/admin/sales/duplicates?date=${date}`).then(setRes).catch(fail).finally(() => setBusy(false));
+  };
+  // delete one of the reports of a day reported twice (cannot be undone)
+  const remove = (d, e) => ask({
+    title: 'Xóa báo cáo bán hàng?',
+    message: `${d.userName} · ${fmtDate(d.date)}\nCa ${e.shift} · ${e.storeName} · nộp lúc ${e.time}\n${kindLine(e)}\n\nBáo cáo bị xóa hẳn, không khôi phục được. Số của lần nộp này sẽ không còn được tính vào tổng và tiền thưởng.`,
+    actions: [{ label: 'Hủy' }, {
+      label: 'Xóa', style: 'danger', onClick: async () => {
+        try {
+          await api.del(`/admin/sales/${e.id}`);
+          await scan();
+          onChanged();
+        } catch (err) {
+          fail(err);
+        }
+      },
+    }],
+  });
+  return (
+    <>
+      <h3 className="group-title">Nộp 2 lần trong 1 ngày</h3>
+      <div className="group">
+        <button className="add-row" onClick={scan} disabled={busy}>
+          {busy ? 'Đang quét…' : `Quét từ 01/${date.slice(5, 7)} đến ${fmtDate(date).slice(0, 5)}`}
+        </button>
+        {res && !res.found.length && <p className="muted small pad">Không có nhân viên nào nộp 2 lần trong 1 ngày.</p>}
+        {res?.found.map((d) => (
+          <div key={`${d.userId}|${d.date}`} className="sale-detail dup-item">
+            <div className="sale-line"><b>{d.userName}</b><span className="d-over">{fmtDate(d.date)} · nộp {d.count} lần</span></div>
+            {d.entries.map((e) => (
+              <div key={e.id} className="dup-entry">
+                <div className="sale-line"><span>Ca {e.shift} · {e.storeName}</span><span className="muted">{e.enteredOn ? `nhập ${fmtDate(e.enteredOn).slice(0, 5)} ` : ''}{e.time}</span></div>
+                <div className="sale-line muted">
+                  <span>{kindLine(e)}</span>
+                  <button className="btn link danger-text dup-del" onClick={() => remove(d, e)}>Xóa</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      {res?.found.length > 0 && <p className="muted small sale-kind-hint">Tìm thấy {res.found.length} trường hợp. Số của các lần nộp đều đang được cộng vào tổng; xóa lần nộp thừa để chỉ còn 1 báo cáo mỗi ngày.</p>}
+    </>
+  );
+}
+
+// Thưởng bán hàng per item of each kind (đồng); applies to every day, staff see their own bonus
+function BonusRates({ rates, fail, onSaved }) {
+  const [form, setForm] = useState(null); // null = not editing
+  const [busy, setBusy] = useState(false);
+  const digits = (v) => String(v).replace(/\D/g, '');
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put('/admin/sales/bonus', Object.fromEntries(SALE_KINDS.map(({ key }) => [key, Number(form[key] || 0)])));
+      setForm(null);
+      onSaved();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <h3 className="group-title">Thưởng bán hàng · mỗi món nữ trang / mỗi chỉ nhẫn tròn</h3>
+      <div className="group">
+        {SALE_KINDS.map(({ key, label, unit }) => (
+          <label key={key} className="row sale-qty">
+            <span className="row-label">{label} <span className="muted small">/ {unit}</span></span>
+            {form ? (
+              <input inputMode="numeric" aria-label={`Thưởng mỗi ${unit} ${label}`} value={form[key] ? fmt(form[key]) : ''} placeholder="0"
+                onChange={(e) => setForm({ ...form, [key]: digits(e.target.value) })} />
+            ) : <b>{money(rates[key])}</b>}
+          </label>
+        ))}
+        {form ? (
+          <div className="row bonus-actions">
+            <button className="btn link" onClick={() => setForm(null)} disabled={busy}>Hủy</button>
+            <button className="btn primary" onClick={save} disabled={busy}>Lưu</button>
+          </div>
+        ) : (
+          <button className="add-row" onClick={() => setForm(Object.fromEntries(SALE_KINDS.map(({ key }) => [key, String(rates[key])])))}>
+            <PencilIcon size={18} /> Sửa mức thưởng
+          </button>
+        )}
+      </div>
+      <p className="muted small sale-kind-hint">Mức thưởng áp dụng cho mọi ngày, kể cả ngày đã nhập.</p>
+    </>
+  );
+}
+
+// Đủ / thiếu of the day's sales (admin only): per store and kind, what the staff reported sold (Ca 1 + Ca 2) against
+// Bán lẻ + Bán sỉ in the BC008 uploaded for Ca 2 (So sánh tồn). Thiếu = staff reported fewer items than the system.
+const saleDiff = (d, unit = '') => (d === 0 ? 'Đủ' : `${d < 0 ? 'Thiếu' : 'Dư'} ${fmt(Math.abs(d))}${unit ? ` ${unit}` : ''}`);
+// Hóa đơn ghi trùng: a contract number (số hóa đơn) written on the chosen day at the same store by 2 or more staff, or
+// twice in the same kind (any shift), with who wrote it each time. Built from the day's entries of GET /admin/sales.
+function DuplicateContracts({ rows, date }) {
+  const byStore = new Map(); // storeName -> Map(contract -> [{ userName, kind, shift, time }])
+  for (const u of rows) {
+    for (const e of u.entries) {
+      const store = byStore.get(e.storeName) || new Map();
+      byStore.set(e.storeName, store);
+      for (const { key, label } of SALE_KINDS) {
+        for (const c of e[key]?.contracts || []) {
+          store.set(c, [...(store.get(c) || []), { userId: u.userId, userName: u.userName, key, kind: label, shift: e.shift, time: e.time }]);
+        }
+      }
+    }
+  }
+  // trùng = written by 2 or more staff, or twice in the same kind; one person with it once in nữ trang and once in
+  // nhẫn tròn 9999 is one invoice with both kinds, not a duplicate
+  const isDup = (w) => new Set(w.map((x) => x.userId)).size > 1 || SALE_KINDS.some(({ key }) => w.filter((x) => x.key === key).length > 1);
+  const found = [...byStore].flatMap(([storeName, m]) => [...m].filter(([, w]) => isDup(w))
+    .map(([contract, who]) => ({ storeName, contract, who, people: new Set(who.map((x) => x.userName)).size })))
+    .sort((a, b) => a.storeName.localeCompare(b.storeName, 'vi') || a.contract.localeCompare(b.contract, 'vi', { numeric: true }));
+  return (
+    <>
+      <h3 className="group-title">Hóa đơn ghi trùng trong ngày</h3>
+      <div className="group">
+        {!found.length ? (
+          <p className="muted small dup-none">Không có số hóa đơn nào ghi trùng ngày {fmtDate(date).slice(0, 5)}.</p>
+        ) : found.map((f) => (
+          <div key={`${f.storeName}|${f.contract}`} className="sale-detail dup-item dup-contract">
+            <div className="sale-line">
+              <b>Số HĐ {f.contract}</b>
+              <span className="d-over">ghi {f.who.length} lần{f.people > 1 ? ` · ${f.people} người` : ' · cùng 1 người'}</span>
+            </div>
+            <div className="muted small">{f.storeName}</div>
+            <ul className="dup-who">
+              {f.who.map((w, i) => (
+                <li key={i}><b>{w.userName}</b><span className="muted"> · {w.kind} · {shiftLabel(w.shift)}{w.time ? ` lúc ${w.time}` : ''}</span></li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {found.length > 0 && <p className="muted small dup-none">Kiểm tra hóa đơn trong BC008 để biết ai thật sự bán, rồi nhắc nhân viên ghi đúng.</p>}
+      </div>
+    </>
+  );
+}
+
+const saleCls = (d) => (d === 0 ? 'd-ok' : d < 0 ? 'd-short' : 'd-over');
+function SalesCheck({ check }) {
+  const [open, setOpen] = useState({}); // { [storeId|kind]: the kind's products in the file are listed }
+  if (!check.stores.length) {
+    return <p className="muted small sale-check-empty">Chưa có số bán hay file BC008 Ca 2 nào cho ngày {fmtDate(check.date)}.</p>;
+  }
+  return check.stores.map((st) => {
+    return (
+      <div key={st.storeId}>
+        <h3 className="group-title">Kiểm tra bán hàng · {st.storeName}</h3>
+        <div className="group">
+          {!st.snapshot ? (
+            <p className="muted small sale-check-note">
+              Chưa có BC008 Ca 2 ngày {fmtDate(check.date)} — tải ở «So sánh tồn» (chọn Ca 2) để kiểm tra.
+              {' '}Nhân viên đã báo: {kindLine(Object.fromEntries(st.kinds.map((k) => [k.key, k.reported])))}.
+            </p>
+          ) : (
+            <>
+              <p className="muted small sale-check-note">
+                BC008 Ca 2: {st.snapshot.name}
+                {st.snapshot.fromDate && st.snapshot.fromDate !== st.snapshot.toDate ? ` · file gồm nhiều ngày (${fmtDate(st.snapshot.fromDate)}–${fmtDate(st.snapshot.toDate)})` : ''}
+                {' · '}{st.entries} lần nộp{st.staff.length ? ` (${st.staff.join(', ')})` : ''}
+              </p>
+              {st.kinds.map((k) => {
+                const id = `${st.storeId}|${k.key}`;
+                const unit = k.unit || (k.key === 'nhanTron' ? 'chỉ' : 'món');
+                return (
+                  <div key={k.key}>
+                    <button className={`cmp-item sale-kind ${k.diff == null ? '' : k.diff < 0 ? 's-short' : k.diff > 0 ? 's-over' : ''}`} aria-expanded={!!open[id]}
+                      onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>
+                      <span className="cmp-main">
+                        <span className="cmp-pmv">{k.label}</span>
+                        <span className="cmp-nums">HT <b>{k.system == null ? '?' : fmt(k.system)}</b> · NV <b>{fmt(k.reported)}</b> {unit} · {st.contracts[k.key]} số HĐ</span>
+                      </span>
+                      <span className="cmp-side">{k.diff == null ? <b className="cmp-diff muted">—</b> : <b className={`cmp-diff ${saleCls(k.diff)}`}>{saleDiff(k.diff, unit)}</b>}</span>
+                    </button>
+                    {k.needsReupload && (
+                      <p className="small sale-check-note d-over">File BC008 này tải lên trước khi app đọc trọng lượng bán. Tải lại file Ca 2 ở «So sánh tồn» để so số chỉ.</p>
+                    )}
+                    {open[id] && (
+                      <div className="sale-detail">
+                        {!k.products.length && <span className="muted">Không có sản phẩm bán trong file</span>}
+                        {k.products.map((p) => (
+                          <div key={p.name} className="sale-line">
+                            <span className="muted">{p.name}</span>
+                            <span>{k.key === 'nhanTron' ? `${fmt(p.qty)} món · ${p.weight == null ? '?' : fmt(p.weight)} chỉ` : `${fmt(p.qty)} món`}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  });
 }
 
 /* ---------------- Reports ---------------- */

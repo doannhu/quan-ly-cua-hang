@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ClipboardIcon, GearIcon, HistoryIcon } from '../components/icons.jsx';
+import { ChartIcon, CheckIcon, ClipboardIcon, GearIcon, HistoryIcon, UsersIcon } from '../components/icons.jsx';
 import { Segmented } from '../components/ui.jsx';
 import { getTheme, setTheme } from '../theme.js';
 
@@ -9,7 +9,8 @@ const THEMES = [
   { value: 'dark', label: 'Tối' },
 ];
 
-export default function StaffHome({ user, onOpenReport, onOpenMine, onOpenAdmin, onLogout }) {
+export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck, onOpenMine, onOpenAdmin, onOpenPmv, onOpenVote, onLogout }) {
+  const isAdmin = !!onOpenAdmin;
   const [theme, setThemeState] = useState(getTheme);
   const changeTheme = (t) => {
     setTheme(t);
@@ -21,26 +22,58 @@ export default function StaffHome({ user, onOpenReport, onOpenMine, onOpenAdmin,
       <h1 className="center">Quản lý cửa hàng</h1>
       <p className="muted center hello">Xin chào, {user.name}</p>
 
-      <button className="menu-btn" onClick={onOpenReport}>
-        <span className="menu-icon"><ClipboardIcon size={22} /></span>
-        <span className="menu-text">
-          <b>Báo cáo hàng thực tế</b>
-          <span className="muted small">Nhập số lượng hàng theo quầy, vị trí</span>
-        </span>
-        <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
-      </button>
+      {/* the admin only needs Quản trị; the staff buttons are for staff accounts */}
+      {!isAdmin && (
+        <>
+        <button className="menu-btn" onClick={onOpenReport}>
+          <span className="menu-icon"><ClipboardIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Báo cáo hàng thực tế</b>
+            <span className="muted small">Nhập số lượng hàng theo quầy, vị trí</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
 
-      <button className="menu-btn" onClick={onOpenMine} style={{ marginTop: 12 }}>
-        <span className="menu-icon" style={{ background: '#34c759' }}><HistoryIcon size={22} /></span>
-        <span className="menu-text">
-          <b>Báo cáo đã nộp hôm nay</b>
-          <span className="muted small">Xem, sửa và nộp lại</span>
-        </span>
-        <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
-      </button>
+        <button className="menu-btn" onClick={onOpenSales} style={{ marginTop: 12 }}>
+          <span className="menu-icon" style={{ background: '#ff9500' }}><ChartIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Báo cáo bán hàng</b>
+            <span className="muted small">Nhập số hàng đã bán theo quầy, ca</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
 
-      {onOpenAdmin && (
-        <button className="menu-btn" onClick={onOpenAdmin} style={{ marginTop: 12 }}>
+        <button className="menu-btn" onClick={onOpenCheck} style={{ marginTop: 12 }}>
+          <span className="menu-icon" style={{ background: '#5856d6' }}><CheckIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Kiểm tra số bán hàng</b>
+            <span className="muted small">Đối chiếu nữ trang và nhẫn tròn đã nhập</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
+
+        <button className="menu-btn" onClick={onOpenVote} style={{ marginTop: 12 }}>
+          <span className="menu-icon" style={{ background: '#ff2d55' }}><UsersIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Đánh giá đồng nghiệp</b>
+            <span className="muted small">Chấm điểm 1–5 cho đồng nghiệp theo tháng</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
+
+        <button className="menu-btn" onClick={onOpenMine} style={{ marginTop: 12 }}>
+          <span className="menu-icon" style={{ background: '#34c759' }}><HistoryIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Báo cáo đã nộp hôm nay</b>
+            <span className="muted small">Xem, sửa và nộp lại</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
+        </>
+      )}
+
+      {isAdmin && (
+        <button className="menu-btn" onClick={onOpenAdmin}>
           <span className="menu-icon" style={{ background: '#8e8e93' }}><GearIcon size={22} /></span>
           <span className="menu-text">
             <b>Quản trị</b>
@@ -48,6 +81,28 @@ export default function StaffHome({ user, onOpenReport, onOpenMine, onOpenAdmin,
           </span>
           <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
         </button>
+      )}
+
+      {isAdmin && onOpenPmv && (
+        <button className="menu-btn" onClick={onOpenPmv} style={{ marginTop: 12 }}>
+          <span className="menu-icon" style={{ background: '#5856d6' }}><CheckIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Kiểm tra số bán hàng</b>
+            <span className="muted small">Đối chiếu nữ trang và nhẫn tròn với file PMV</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
+      )}
+
+      {isAdmin && (
+          <button className="menu-btn" onClick={onOpenVote} style={{ marginTop: 12 }}>
+            <span className="menu-icon" style={{ background: '#ff2d55' }}><UsersIcon size={22} /></span>
+            <span className="menu-text">
+              <b>Kết quả đánh giá</b>
+              <span className="muted small">Điểm đánh giá đồng nghiệp theo tháng</span>
+            </span>
+            <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+          </button>
       )}
 
       <div className="group theme-row">
