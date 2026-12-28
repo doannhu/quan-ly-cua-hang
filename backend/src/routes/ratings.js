@@ -152,10 +152,10 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
   r.put('/ratings/mine/:targetId', requireAuth, async (req, res) => {
     const list = await staffList();
     const ids = new Set(list.map((c) => c.id));
-    if (!ids.has(req.user.id)) return res.status(403).json({ error: 'Tài khoản của bạn không có trong danh sách đánh giá' });
+    if (!ids.has(req.user.id)) return res.status(403).json({ error: 'Tài khoản của bạn không có trong danh sách bầu chọn' });
     const targetId = req.params.targetId;
-    if (targetId === req.user.id) return res.status(400).json({ error: 'Không tự đánh giá cho mình' });
-    if (!ids.has(targetId)) return res.status(400).json({ error: 'Người được đánh giá không có trong danh sách' });
+    if (targetId === req.user.id) return res.status(400).json({ error: 'Không tự bầu chọn cho mình' });
+    if (!ids.has(targetId)) return res.status(400).json({ error: 'Người được bầu chọn không có trong danh sách' });
     const b = z.object({ month: z.string().regex(MONTH).optional(), scores: scoresInput, note: z.string().trim().max(500).default('') }).safeParse(req.body);
     if (!b.success) return res.status(400).json({ error: 'Cần chấm đủ 5 mục, mỗi mục từ 1 đến 5 điểm' });
     const month = b.data.month || thisMonth();
@@ -176,14 +176,14 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
   // (each rating keeps a copy: submitted { scores, note, at }). Can be done again after changes, until chốt.
   r.post('/ratings/mine/submit', requireAuth, async (req, res) => {
     const list = await staffList();
-    if (!list.some((c) => c.id === req.user.id)) return res.status(403).json({ error: 'Tài khoản của bạn không có trong danh sách đánh giá' });
+    if (!list.some((c) => c.id === req.user.id)) return res.status(403).json({ error: 'Tài khoản của bạn không có trong danh sách bầu chọn' });
     const month = MONTH.test(req.body?.month || '') ? req.body.month : thisMonth();
     if (month > thisMonth()) return res.status(400).json({ error: 'Chưa đến tháng này' });
     if (await lockOf(month)) return closed(res);
     const mine = await ratings.find({ month, raterId: req.user.id });
     const of = new Map(mine.map((x) => [x.targetId, x]));
     const missing = list.filter((c) => c.id !== req.user.id && !of.has(c.id));
-    if (missing.length) return res.status(400).json({ error: `Còn ${missing.length} đồng nghiệp chưa đánh giá: ${missing.map((c) => c.name).join(', ')}` });
+    if (missing.length) return res.status(400).json({ error: `Còn ${missing.length} đồng nghiệp chưa bầu chọn: ${missing.map((c) => c.name).join(', ')}` });
     const stamp = stampNow();
     for (const x of mine) await ratings.update(x.id, { submitted: { scores: x.scores, note: x.note || '', at: stamp } });
     await upsertSetting(`ratingSubmit:${month}:${req.user.id}`, { submittedAt: stamp, count: mine.length });
@@ -260,7 +260,7 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
     if (await lockOf(b.data.month)) return closed(res);
     const ids = new Set((await staffList()).map((c) => c.id));
     const { month, shift1, shift2 } = b.data;
-    if ([...shift1, ...shift2].some((id) => !ids.has(id))) return res.status(400).json({ error: 'Có người không thuộc danh sách đánh giá' });
+    if ([...shift1, ...shift2].some((id) => !ids.has(id))) return res.status(400).json({ error: 'Có người không thuộc danh sách bầu chọn' });
     if (shift1.some((id) => shift2.includes(id)) || new Set(shift1).size !== shift1.length || new Set(shift2).size !== shift2.length) {
       return res.status(400).json({ error: 'Mỗi người chỉ thuộc một ca' });
     }

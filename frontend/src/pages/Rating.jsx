@@ -36,7 +36,7 @@ function RateForm({ data, who, onSaved, onCancel, ask }) {
   };
   return (
     <>
-      <h3 className="group-title">Đánh giá {who.name}</h3>
+      <h3 className="group-title">Bầu chọn {who.name}</h3>
       <p className="muted small sale-hint rate-scale">{data.scale.map((s) => `${s.value} = ${s.label}`).join(' · ')}</p>
       {data.categories.map((c, i) => (
         <div key={c.key} className="group rate-cat">
@@ -90,14 +90,14 @@ export default function Rating({ onBack }) {
     try {
       await api.post('/ratings/mine/submit', { month: data.month });
       await load(data.month);
-      ask(okDialog('Đã nộp', `Đã nộp đánh giá tháng ${Number(m)}/${y}. Bạn vẫn sửa được và nộp lại cho đến khi quản lý chốt tháng.`));
+      ask(okDialog('Đã nộp', `Đã nộp bầu chọn tháng ${Number(m)}/${y}. Bạn vẫn sửa được và nộp lại cho đến khi quản lý chốt tháng.`));
     } catch (e) { ask(okDialog('Không nộp được', e.message)); } finally { setBusy(false); }
   };
   const status = !data ? null
     : data.locked ? { cls: submitted ? 'ok' : 'none', title: submitted ? `✓ Đã nộp ${at(data.submittedAt)} · tháng đã chốt` : 'Tháng đã chốt · bạn chưa nộp', sub: 'Quản lý đã chốt tháng này nên không sửa được nữa.' }
-      : submitted && changed ? { cls: 'none', title: `Có ${changed} đánh giá đã sửa, chưa nộp lại`, sub: `Đã nộp lúc ${at(data.submittedAt)}. Bấm "Nộp lại" để gửi phần đã sửa.` }
+      : submitted && changed ? { cls: 'none', title: `Có ${changed} bầu chọn đã sửa, chưa nộp lại`, sub: `Đã nộp lúc ${at(data.submittedAt)}. Bấm "Nộp lại" để gửi phần đã sửa.` }
         : submitted ? { cls: 'ok', title: `✓ Đã nộp ${at(data.submittedAt)}`, sub: 'Vẫn sửa được: bấm vào tên để sửa rồi nộp lại.' }
-          : { cls: 'none', title: `Đã chấm ${done}/${total} đồng nghiệp · chưa nộp`, sub: done === total ? 'Đã chấm đủ, bấm "Nộp đánh giá" để gửi.' : 'Chấm đủ tất cả đồng nghiệp rồi bấm "Nộp đánh giá".' };
+          : { cls: 'none', title: `Đã chấm ${done}/${total} đồng nghiệp · chưa nộp`, sub: done === total ? 'Đã chấm đủ, bấm "Nộp bầu chọn" để gửi.' : 'Chấm đủ tất cả đồng nghiệp rồi bấm "Nộp bầu chọn".' };
   return (
     <main className={`page${who || (data?.canRate && !data.locked) ? ' has-bottom-bar' : ''}`}>
       <header className="nav">
@@ -106,7 +106,7 @@ export default function Rating({ onBack }) {
           {who ? 'Danh sách' : 'Trang chủ'}
         </button>
       </header>
-      <h1 className="page-title">Đánh giá đồng nghiệp</h1>
+      <h1 className="page-title">Bầu chọn nhân viên của tháng</h1>
       {!who && (
         <div className="group month-pick">
           <button className="btn link month-step" aria-label="Tháng trước" disabled={!data} onClick={() => setMonth(shiftMonth(data.month, -1))}>‹</button>
@@ -116,7 +116,7 @@ export default function Rating({ onBack }) {
       )}
       {!data && <p className="muted center">Đang tải…</p>}
       {data && !data.canRate && (
-        <p className="self-check-msg self-check-none">ⓘ Tài khoản của bạn không có trong danh sách đánh giá. Hỏi quản lý nếu cần thêm.</p>
+        <p className="self-check-msg self-check-none">ⓘ Tài khoản của bạn không có trong danh sách bầu chọn. Hỏi quản lý nếu cần thêm.</p>
       )}
       {data?.canRate && who && <RateForm data={data} who={who} ask={ask} onSaved={saved} onCancel={() => setOpen(null)} />}
       {data?.canRate && !who && (
@@ -132,7 +132,7 @@ export default function Rating({ onBack }) {
               <button key={c.id} className="row rate-person" onClick={() => { setOpen(c.id); window.scrollTo(0, 0); }}>
                 <span className="row-label">{c.name}</span>
                 <span className={`small ${c.changed && submitted ? 'd-warn' : c.rating ? 'd-ok' : 'muted'}`}>
-                  {c.rating ? `${c.changed && submitted ? '✎' : '✓'} ${avgOf(c.rating.scores)} điểm${c.rating.note ? ' · có ghi chú' : ''}${c.changed && submitted ? ' · đã sửa' : ''}` : 'Chưa đánh giá'}
+                  {c.rating ? `${c.changed && submitted ? '✎' : '✓'} ${avgOf(c.rating.scores)} điểm${c.rating.note ? ' · có ghi chú' : ''}${c.changed && submitted ? ' · đã sửa' : ''}` : 'Chưa bầu chọn'}
                 </span>
                 <Chevron />
               </button>
@@ -146,7 +146,7 @@ export default function Rating({ onBack }) {
             <div className="total-bar">
               <span className="muted small rate-submit-info">{done}/{total} đã chấm</span>
               <button className="btn primary" disabled={!canSubmit || busy} onClick={submit}>
-                {busy ? 'Đang nộp…' : submitted ? (changed ? 'Nộp lại' : 'Đã nộp') : 'Nộp đánh giá'}
+                {busy ? 'Đang nộp…' : submitted ? (changed ? 'Nộp lại' : 'Đã nộp') : 'Nộp bầu chọn'}
               </button>
             </div>
           )}
