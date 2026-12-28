@@ -45,11 +45,11 @@ function BonusSplit({ month, bonus, onSaved, ask, locked }) {
   const upTo = bonus.upTo ? `tính đến hôm nay ${bonus.upTo.slice(8, 10)}/${bonus.upTo.slice(5, 7)}` : 'cả tháng';
   return (
     <>
-      <h3 className="group-title">Thưởng theo đánh giá · tháng {Number(m)}/{y}</h3>
+      <h3 className="group-title">Thưởng theo bầu chọn · tháng {Number(m)}/{y}</h3>
       <div className="group pad rb-form">
         <div className="rb-line"><span>Tổng thưởng bán hàng ({upTo})</span><b>{money(bonus.salesBonus)}</b></div>
         <label className="rb-line">
-          <span>Trích để thưởng theo đánh giá</span>
+          <span>Trích để thưởng theo bầu chọn</span>
           <span className="rb-pct">
             <input inputMode="decimal" disabled={locked} value={percent} onChange={(e) => setPercent(e.target.value.replace(/[^\d.,]/g, '').slice(0, 5))} aria-label="Tỷ lệ trích (%)" />
             <span>%</span>
@@ -171,7 +171,7 @@ export default function RatingResults({ onBack }) {
   };
   const askLock = () => ask({
     title: `Chốt tháng ${Number(m)}/${y}?`,
-    message: `Nhân viên sẽ không sửa hoặc nộp được đánh giá tháng này nữa. Điểm và thưởng được giữ như hiện tại${notSubmitted.length ? `; ${notSubmitted.length} người chưa nộp sẽ không được tính` : ''}. Bạn có thể mở lại sau.`,
+    message: `Nhân viên sẽ không sửa hoặc nộp được bầu chọn tháng này nữa. Điểm và thưởng được giữ như hiện tại${notSubmitted.length ? `; ${notSubmitted.length} người chưa nộp sẽ không được tính` : ''}. Bạn có thể mở lại sau.`,
     actions: [{ label: 'Huỷ' }, { label: 'Chốt tháng', style: 'bold', onClick: () => setLock(true) }],
   });
   const askUnlock = () => ask({
@@ -190,7 +190,7 @@ export default function RatingResults({ onBack }) {
           Trang chủ
         </button>
       </header>
-      <h1 className="page-title">Kết quả đánh giá</h1>
+      <h1 className="page-title">Kết quả bầu chọn</h1>
       <div className="group month-pick">
         <button className="btn link month-step" aria-label="Tháng trước" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
         <b className="month-label">Tháng {Number(m)}/{y}</b>
@@ -200,14 +200,14 @@ export default function RatingResults({ onBack }) {
       {data && (
         <>
           <div className="group pad vote-summary">
-            <b>{data.staff.length - notSubmitted.length}/{data.staff.length} nhân viên đã nộp đánh giá</b>
+            <b>{data.staff.length - notSubmitted.length}/{data.staff.length} nhân viên đã nộp bầu chọn</b>
             {notSubmitted.length > 0 && (
               <p className="muted small">Chưa nộp: {notSubmitted.map((s) => `${s.name} (đã chấm ${s.rated}/${data.colleagues})`).join(', ')}</p>
             )}
             {changedSince.length > 0 && (
               <p className="muted small">Đã sửa nhưng chưa nộp lại (đang tính bản đã nộp): {changedSince.map((s) => s.name).join(', ')}</p>
             )}
-            <p className="muted small">Chỉ tính đánh giá đã nộp. Thang điểm: {data.scale.map((s) => `${s.value} ${s.label}`).join(' · ')}</p>
+            <p className="muted small">Chỉ tính bầu chọn đã nộp. Thang điểm: {data.scale.map((s) => `${s.value} ${s.label}`).join(' · ')}</p>
           </div>
           <div className={`group pad rate-lock${locked ? ' on' : ''}`}>
             <span className="rb-name">
