@@ -884,3 +884,4 @@ button.sale-kind { width: 100%; text-align: left; }
 }
 .pay-account { max-width: 55%; font-size: 15px; padding: 4px 6px; border-radius: 8px; background: var(--fill); color: var(--text); border: 0; }
 .pay-probation { margin-left: 8px; background: rgba(255, 149, 0, 0.16); color: #c93400; font-size: 12px; vertical-align: middle; }
+.pay-noins { margin-left: 8px; font-size: 12px; vertical-align: middle; }

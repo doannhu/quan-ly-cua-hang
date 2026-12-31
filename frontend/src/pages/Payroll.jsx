@@ -19,7 +19,7 @@ const digits = (v) => v.replace(/[^\d]/g, '').slice(0, 10);
 const MONEY_FIELDS = [
   { key: 'baseRate', label: 'Lương giờ cơ bản', unit: 'đ/giờ' },
   { key: 'allowancePerDay', label: 'Phụ cấp mỗi ngày công', unit: 'đ' },
-  { key: 'insurance', label: 'Bảo hiểm trừ mỗi tháng', unit: 'đ' },
+  { key: 'insurance', label: 'BHXH trừ mỗi tháng', unit: 'đ' },
 ];
 const NUM_FIELDS = [
   { key: 'seniorityPct', label: 'Thâm niên: cộng mỗi năm', unit: '%' },
@@ -234,6 +234,7 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
   const saveStart = () => saveEmployee({ startDate: start || null });
   const [busy, setBusy] = useState(false);
   const setOfficial = async (on) => { setBusy(true); await saveEmployee({ official: on }); setBusy(false); };
+  const setInsurance = async (on) => { setBusy(true); await saveEmployee({ insurance: on }); setBusy(false); };
   const b = e.bonus;
   // why someone gets no thưởng
   const noBonus = !e.account ? 'chưa gắn tài khoản' : e.sharedAccount ? 'tài khoản này đã tính thưởng ở tên khác'
@@ -242,7 +243,7 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
     <>
       <button className="row rb-row pay-emp" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="rb-name">
-          <b>{e.name}{e.probation && <em className="pay-tag pay-probation">Thử việc</em>}</b>
+          <b>{e.name}{e.probation && <em className="pay-tag pay-probation">Thử việc</em>}{!e.paysInsurance && <em className="pay-tag pay-noins">Không BHXH</em>}</b>
           <span className="muted small">
             {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
             {t.bonus > 0 && ` · thưởng ${money(t.bonus)}`}
@@ -277,6 +278,13 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
               <span />
             </button>
           </div>
+          <div className="rb-line">
+            <span>Trừ BHXH <span className="muted small">{e.paysInsurance ? '' : '(tắt: không trừ bảo hiểm)'}</span></span>
+            <button type="button" role="switch" aria-checked={e.paysInsurance} aria-label="Trừ BHXH"
+              className={`switch${e.paysInsurance ? ' on' : ''}`} disabled={busy} onClick={() => setInsurance(!e.paysInsurance)}>
+              <span />
+            </button>
+          </div>
           <div className="rb-line"><span>Lương giờ{e.probation ? ` (thử việc ${probationPct}%)` : ''}</span><b>{money(e.rate)}</b></div>
           <div className="rb-line"><span>Lương giờ công ({hours(t.hours)})</span><b>{money(t.regularPay)}</b></div>
           {t.doublePay > 0 && <div className="rb-line muted small"><span>· trong đó ×2 ({hours(t.doubleHours)})</span><span>{money(t.doublePay)}</span></div>}
@@ -293,7 +301,8 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
               </div>
             </>
           ) : <div className="rb-line muted small"><span>Thưởng</span><span>Không có · {noBonus}</span></div>}
-          {t.insurance > 0 && <div className="rb-line"><span>Bảo hiểm</span><b>−{money(t.insurance)}</b></div>}
+          {t.insurance > 0 && <div className="rb-line"><span>BHXH</span><b>−{money(t.insurance)}</b></div>}
+          {!e.paysInsurance && <div className="rb-line muted small"><span>BHXH</span><span>Không trừ</span></div>}
           <div className="rb-line rb-strong"><span>Thực nhận</span><b>{money(t.net)}</b></div>
           {blank.length > 0 && (
             <button className="btn block pay-rest-off" onClick={restOff}>

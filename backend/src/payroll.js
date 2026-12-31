@@ -211,9 +211,10 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
   const overtimePay = sum((d) => d.otPay);
   const allowance = workDays * s.allowancePerDay;
   const gross = regularPay + overtimePay + allowance;
-  const insurance = workDays > 0 ? s.insurance : 0;
+  // BHXH: deducted when the employee pays it (emp.noInsurance = the admin switched it off) and worked that month
+  const insurance = workDays > 0 && !emp.noInsurance ? s.insurance : 0;
   return {
-    code: emp.code, name: emp.name, startDate: emp.startDate || null, probation, years, rate: Math.round(rate),
+    code: emp.code, name: emp.name, startDate: emp.startDate || null, probation, paysInsurance: !emp.noInsurance, years, rate: Math.round(rate),
     days,
     totals: {
       workDays,
