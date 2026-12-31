@@ -23,6 +23,7 @@ const MONEY_FIELDS = [
 ];
 const NUM_FIELDS = [
   { key: 'seniorityPct', label: 'Thâm niên: cộng mỗi năm', unit: '%' },
+  { key: 'probationPct', label: 'Thử việc: lương giờ bằng', unit: '%' },
   { key: 'overtimePct', label: 'Tăng ca (so với lương giờ)', unit: '%' },
   { key: 'doubleFromDay', label: 'Gấp đôi từ ngày công thứ', unit: '' },
   { key: 'holidayMultiplier', label: 'Ngày lễ nhân', unit: 'lần' },
@@ -70,7 +71,7 @@ function Settings({ settings, month, onSaved, fail }) {
             <b>{settings.baseRate ? `Lương giờ ${money(settings.baseRate)}` : 'Chưa nhập lương giờ cơ bản'}</b>
             <span className="muted small">
               Ca 1 {settings.shifts[1].start}–{settings.shifts[1].end} · Ca 2 {settings.shifts[2].start}–{settings.shifts[2].end}
-              {' '}· từ ngày công {settings.doubleFromDay} ×2 · lễ ×{settings.holidayMultiplier}
+              {' '}· từ ngày công {settings.doubleFromDay} ×2 · lễ ×{settings.holidayMultiplier} · thử việc {settings.probationPct}%
             </span>
           </span>
           <Chevron open={open} />
@@ -212,7 +213,7 @@ function MissingDay({ d, noFile, onSet }) {
   );
 }
 
-function Employee({ e, month, range, alert, accounts, onChanged, fail }) {
+function Employee({ e, month, range, alert, accounts, probationPct, onChanged, fail }) {
   const [open, setOpen] = useState(false);
   const [start, setStart] = useState(e.startDate || '');
   useEffect(() => setStart(e.startDate || ''), [e.startDate]);
@@ -231,6 +232,8 @@ function Employee({ e, month, range, alert, accounts, onChanged, fail }) {
     try { await api.put(`/admin/payroll/employees/${encodeURIComponent(e.code)}`, body); await onChanged(); } catch (err) { fail(err); }
   };
   const saveStart = () => saveEmployee({ startDate: start || null });
+  const [busy, setBusy] = useState(false);
+  const setOfficial = async (on) => { setBusy(true); await saveEmployee({ official: on }); setBusy(false); };
   const b = e.bonus;
   // why someone gets no thưởng
   const noBonus = !e.account ? 'chưa gắn tài khoản' : e.sharedAccount ? 'tài khoản này đã tính thưởng ở tên khác'
@@ -239,7 +242,7 @@ function Employee({ e, month, range, alert, accounts, onChanged, fail }) {
     <>
       <button className="row rb-row pay-emp" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="rb-name">
-          <b>{e.name}</b>
+          <b>{e.name}{e.probation && <em className="pay-tag pay-probation">Thử việc</em>}</b>
           <span className="muted small">
             {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
             {t.bonus > 0 && ` · thưởng ${money(t.bonus)}`}
@@ -267,7 +270,14 @@ function Employee({ e, month, range, alert, accounts, onChanged, fail }) {
               <option value="none">Không có tài khoản</option>
             </select>
           </div>
-          <div className="rb-line"><span>Lương giờ</span><b>{money(e.rate)}</b></div>
+          <div className="rb-line">
+            <span>Nhân viên chính thức <span className="muted small">{e.probation ? `(tắt: thử việc, lương giờ ${probationPct}%)` : ''}</span></span>
+            <button type="button" role="switch" aria-checked={!e.probation} aria-label="Nhân viên chính thức"
+              className={`switch${e.probation ? '' : ' on'}`} disabled={busy} onClick={() => setOfficial(e.probation)}>
+              <span />
+            </button>
+          </div>
+          <div className="rb-line"><span>Lương giờ{e.probation ? ` (thử việc ${probationPct}%)` : ''}</span><b>{money(e.rate)}</b></div>
           <div className="rb-line"><span>Lương giờ công ({hours(t.hours)})</span><b>{money(t.regularPay)}</b></div>
           {t.doublePay > 0 && <div className="rb-line muted small"><span>· trong đó ×2 ({hours(t.doubleHours)})</span><span>{money(t.doublePay)}</span></div>}
           {t.holidayPay > 0 && <div className="rb-line muted small"><span>· trong đó ngày lễ ({hours(t.holidayHours)})</span><span>{money(t.holidayPay)}</span></div>}
@@ -493,7 +503,7 @@ export default function Payroll({ onBack }) {
                   </span>
                   <b className="rb-total">{money(total)}</b>
                 </div>
-                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} accounts={data.accounts || []} alert={data.alert} onChanged={() => load()} fail={fail} />)}
+                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} accounts={data.accounts || []} probationPct={data.settings.probationPct} alert={data.alert} onChanged={() => load()} fail={fail} />)}
               </div>
             </>
           )}

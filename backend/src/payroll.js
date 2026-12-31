@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS = {
   allowancePerDay: 0, // phụ cấp mỗi ngày công
   insurance: 0, // bảo hiểm trừ vào lương mỗi tháng (một số chung)
   seniorityPct: 10, // + % lương giờ cho mỗi năm làm việc đủ
+  probationPct: 85, // nhân viên thử việc: lương giờ = % này của lương giờ cơ bản
   overtimePct: 150, // tăng ca = % lương giờ; ngày lễ tính ×holidayMultiplier
   doubleFromDay: 27, // từ ngày công thứ này của nhân viên (đếm theo ngày đi làm), giờ trong ca tính gấp đôi
   holidayMultiplier: 3, // ngày lễ: giờ trong ca nhân hệ số này (thay cho ×2, không cộng dồn)
@@ -118,7 +119,9 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
   const sh = Object.fromEntries(Object.entries(s.shifts).map(([k, x]) => [k, { start: toMin(x.start), end: toMin(x.end) }]));
   const split = toMin(s.ca2From || '13:00');
   const years = yearsWorked(emp.startDate, lastDay(month));
-  const rate = s.baseRate * (1 + (s.seniorityPct / 100) * years);
+  // thử việc: the base rate at probationPct (default 85%), seniority on top as for everyone
+  const probation = !!emp.probation;
+  const rate = s.baseRate * (probation ? (s.probationPct ?? 85) / 100 : 1) * (1 + (s.seniorityPct / 100) * years);
 
   const byDate = new Map();
   for (const r of rows) byDate.set(r.date, [...(byDate.get(r.date) || []), r]);
@@ -210,7 +213,7 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
   const gross = regularPay + overtimePay + allowance;
   const insurance = workDays > 0 ? s.insurance : 0;
   return {
-    code: emp.code, name: emp.name, startDate: emp.startDate || null, years, rate: Math.round(rate),
+    code: emp.code, name: emp.name, startDate: emp.startDate || null, probation, years, rate: Math.round(rate),
     days,
     totals: {
       workDays,
