@@ -830,3 +830,9 @@ button.sale-kind { width: 100%; text-align: left; }
 .rate-lock { display: flex; align-items: center; gap: 12px; }
 .rate-lock.on { background: var(--fill); }
 .rate-lock-btn { flex: none; padding: 8px 14px; }
+/* on/off switch (iOS style) */
+.switch { flex: none; position: relative; width: 51px; height: 31px; padding: 0; border: 0; border-radius: 16px; background: rgba(120, 120, 128, 0.32); cursor: pointer; transition: background .2s; }
+.switch.on { background: #34c759; }
+.switch > span { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: transform .2s; }
+.switch.on > span { transform: translateX(20px); }
+.switch:disabled { opacity: .6; }

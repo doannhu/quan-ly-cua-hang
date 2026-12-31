@@ -180,6 +180,15 @@ export default function RatingResults({ onBack }) {
     actions: [{ label: 'Huỷ' }, { label: 'Mở lại', style: 'bold', onClick: () => setLock(false) }],
   });
   const locked = !!data?.lock;
+  // Cho phép sửa sau khi nộp (PUT /admin/ratings/policy): on = staff change and nộp again until chốt; off = one nộp
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const setPolicy = async (allowEdit) => {
+    setPolicyBusy(true);
+    try {
+      await api.put('/admin/ratings/policy', { allowEdit });
+      setData((d) => ({ ...d, allowEdit }));
+    } catch (e) { ask({ title: 'Lỗi', message: e.message, actions: [{ label: 'OK', style: 'bold' }] }); } finally { setPolicyBusy(false); }
+  };
   let rank = 0;
   let last = null;
   return (
@@ -209,13 +218,29 @@ export default function RatingResults({ onBack }) {
             )}
             <p className="muted small">Chỉ tính bầu chọn đã nộp. Thang điểm: {data.scale.map((s) => `${s.value} ${s.label}`).join(' · ')}</p>
           </div>
+          <div className="group pad rate-lock">
+            <span className="rb-name">
+              <b>Cho phép sửa sau khi nộp</b>
+              <span className="muted small">
+                {data.allowEdit
+                  ? 'Bật: nhân viên sửa và nộp lại được cho đến khi chốt tháng.'
+                  : 'Tắt: mỗi tháng chỉ nộp một lần, nộp rồi không sửa lại được.'}
+              </span>
+            </span>
+            <button type="button" role="switch" aria-checked={!!data.allowEdit} aria-label="Cho phép sửa sau khi nộp"
+              className={`switch${data.allowEdit ? ' on' : ''}`} disabled={policyBusy} onClick={() => setPolicy(!data.allowEdit)}>
+              <span />
+            </button>
+          </div>
           <div className={`group pad rate-lock${locked ? ' on' : ''}`}>
             <span className="rb-name">
               <b>{locked ? `🔒 Đã chốt tháng ${Number(m)}/${y}` : 'Chưa chốt tháng'}</b>
               <span className="muted small">
                 {locked
                   ? `Chốt lúc ${data.lock.at.slice(8, 10)}/${data.lock.at.slice(5, 7)} ${data.lock.at.slice(11, 16)}. Điểm và thưởng giữ như lúc chốt.`
-                  : 'Nhân viên còn sửa và nộp lại được. Chốt khi đã đủ để giữ nguyên điểm và thưởng.'}
+                  : data.allowEdit
+                    ? 'Nhân viên còn sửa và nộp lại được. Chốt khi đã đủ để giữ nguyên điểm và thưởng.'
+                    : 'Người chưa nộp vẫn nộp được. Chốt khi đã đủ để giữ nguyên điểm và thưởng.'}
               </span>
             </span>
             <button className={`btn ${locked ? '' : 'primary'} rate-lock-btn`} disabled={lockBusy} onClick={locked ? askUnlock : askLock}>

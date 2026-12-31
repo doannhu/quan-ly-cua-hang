@@ -11,6 +11,8 @@ import { KINDS, DEFAULT_BONUS, bonusOf, round3 } from './sales.js';
 // Staff pick the month (this one or earlier) and save each rating as a draft; once every colleague is rated they nộp
 // the month, which copies the drafts into `submitted` — only that counts for the admin. They can change ratings and
 // nộp again until the admin chốt the month (settings `ratingLock:YYYY-MM`, which also keeps the results as they were).
+// The admin can switch that off (settings `ratingPolicy` { allowEdit: false }): then a month can be nộp only once and
+// is read-only for that person afterwards, and their own scores are no longer shown to them.
 // Staff only see their own ratings; the admin sees averages, the notes (without who wrote them) and who has nộp.
 export const RATING_CATEGORIES = [
   { key: 'hoTro', label: 'Chủ động hỗ trợ đồng nghiệp' },
@@ -127,23 +129,30 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
   const sameRating = (a, b) => !!a && !!b && a.note === b.note && RATING_CATEGORIES.every(({ key: k }) => a.scores[k] === b.scores[k]);
   const monthOf = (q) => (MONTH.test(q || '') && q <= thisMonth() ? q : thisMonth());
   const closed = (res) => res.status(409).json({ error: 'Tháng này đã chốt, không sửa được nữa' });
+  // whether staff may change their ratings and nộp again after nộp (default yes)
+  const allowEditOf = async () => (await setting('ratingPolicy'))?.allowEdit !== false;
+  const submittedOf = (month, userId) => setting(`ratingSubmit:${month}:${userId}`);
+  const once = (res) => res.status(409).json({ error: 'Bạn đã nộp bầu chọn tháng này, không sửa lại được' });
 
   // GET /api/ratings/mine?month=YYYY-MM (default this month, no later) — the month's categories and scale, every
   // colleague with one's own rating of them (the draft, and whether it differs from what was nộp), and whether the
   // month has been nộp and is chốt
   r.get('/ratings/mine', requireAuth, async (req, res) => {
     const month = monthOf(req.query.month);
-    const [list, mine, sub, lock] = await Promise.all([
-      staffList(), ratings.find({ month, raterId: req.user.id }), setting(`ratingSubmit:${month}:${req.user.id}`), lockOf(month),
+    const [list, mine, sub, lock, allowEdit] = await Promise.all([
+      staffList(), ratings.find({ month, raterId: req.user.id }), submittedOf(month, req.user.id), lockOf(month), allowEditOf(),
     ]);
     const of = new Map(mine.map((x) => [x.targetId, x]));
+    const frozen = !!sub && !allowEdit;
+    // once nộp with only one nộp allowed, the scores given are not sent back (only that the colleague was rated)
     const colleagues = list.filter((c) => c.id !== req.user.id).map((c) => {
       const x = of.get(c.id);
-      return { ...c, rating: pub(x) || null, changed: !!x && !sameRating(x, x.submitted) };
+      if (frozen) return { ...c, rating: null, rated: !!x, changed: false };
+      return { ...c, rating: pub(x) || null, rated: !!x, changed: !!x && !sameRating(x, x.submitted) };
     });
     res.json({
       month, thisMonth: thisMonth(), categories: RATING_CATEGORIES, scale: RATING_SCALE, canRate: list.some((c) => c.id === req.user.id),
-      colleagues, submittedAt: sub?.submittedAt || null, locked: !!lock,
+      colleagues, submittedAt: sub?.submittedAt || null, locked: !!lock, allowEdit, frozen,
     });
   });
 
@@ -161,6 +170,7 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
     const month = b.data.month || thisMonth();
     if (month > thisMonth()) return res.status(400).json({ error: 'Chưa đến tháng này' });
     if (await lockOf(month)) return closed(res);
+    if (!(await allowEditOf()) && (await submittedOf(month, req.user.id))) return once(res);
     const stamp = stampNow();
     const [old] = await ratings.find({ month, raterId: req.user.id, targetId });
     if (old) await ratings.update(old.id, { scores: b.data.scores, note: b.data.note, updatedAt: stamp });
@@ -180,6 +190,7 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
     const month = MONTH.test(req.body?.month || '') ? req.body.month : thisMonth();
     if (month > thisMonth()) return res.status(400).json({ error: 'Chưa đến tháng này' });
     if (await lockOf(month)) return closed(res);
+    if (!(await allowEditOf()) && (await submittedOf(month, req.user.id))) return once(res);
     const mine = await ratings.find({ month, raterId: req.user.id });
     const of = new Map(mine.map((x) => [x.targetId, x]));
     const missing = list.filter((c) => c.id !== req.user.id && !of.has(c.id));
@@ -228,8 +239,18 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
   r.get('/admin/ratings', [requireAuth, requireRole('admin')], async (req, res) => {
     const month = MONTH.test(req.query.month || '') ? req.query.month : thisMonth();
     const lock = await lockOf(month);
-    if (lock?.snapshot) return res.json({ ...lock.snapshot, lock: { at: lock.lockedAt, by: lock.lockedBy } });
-    res.json({ ...(await adminView(month)), lock: null });
+    const allowEdit = await allowEditOf();
+    if (lock?.snapshot) return res.json({ ...lock.snapshot, allowEdit, lock: { at: lock.lockedAt, by: lock.lockedBy } });
+    res.json({ ...(await adminView(month)), allowEdit, lock: null });
+  });
+
+  // PUT /api/admin/ratings/policy { allowEdit } — admin only: whether staff may change their ratings and nộp again
+  // after nộp (true), or nộp each month only once (false). Applies to every month not yet chốt.
+  r.put('/admin/ratings/policy', [requireAuth, requireRole('admin')], async (req, res) => {
+    const b = z.object({ allowEdit: z.boolean() }).safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
+    await upsertSetting('ratingPolicy', { allowEdit: b.data.allowEdit, updatedAt: stampNow(), updatedBy: req.user.name });
+    res.json({ ok: true, allowEdit: b.data.allowEdit });
   });
 
   // PUT /api/admin/ratings/lock { month, locked } — admin only: chốt a month (saves its results as they are now; staff
