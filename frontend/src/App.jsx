@@ -10,10 +10,11 @@ import SalesCheck from './pages/SalesCheck.jsx';
 import PmvCheck from './pages/PmvCheck.jsx';
 import Rating from './pages/Rating.jsx';
 import RatingResults from './pages/RatingResults.jsx';
+import Payroll from './pages/Payroll.jsx';
 
 export default function App() {
   const [auth, setAuth] = useState(() => session.get());
-  // home | report | sales | check | rate | mine | edit | admin | pmv, ratings (admin)
+  // home | report | sales | check | rate | mine | edit | admin | pmv, ratings, payroll (admin)
   const [view, setView] = useState('home');
   const [editing, setEditing] = useState(null);
 
@@ -42,6 +43,7 @@ export default function App() {
   if (view === 'admin' && isAdmin) return <Admin onBack={home} />;
   if (view === 'pmv' && isAdmin) return <PmvCheck onBack={home} />;
   if (view === 'ratings' && isAdmin) return <RatingResults onBack={home} />;
+  if (view === 'payroll' && isAdmin) return <Payroll onBack={home} />;
   if (view === 'rate' && !isAdmin) return <Rating onBack={home} />;
   if (view === 'sales') return <SalesReport user={auth.user} onBack={home} />;
   if (view === 'check') return <SalesCheck onBack={home} onOpenSales={() => setView('sales')} />;
@@ -60,6 +62,7 @@ export default function App() {
       onOpenAdmin={isAdmin ? () => setView('admin') : undefined}
       onOpenPmv={isAdmin ? () => setView('pmv') : undefined}
       onOpenVote={() => setView(isAdmin ? 'ratings' : 'rate')}
+      onOpenPayroll={isAdmin ? () => setView('payroll') : undefined}
       onLogout={logout}
     />
   );

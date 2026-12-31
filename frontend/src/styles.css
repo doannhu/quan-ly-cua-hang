@@ -836,3 +836,49 @@ button.sale-kind { width: 100%; text-align: left; }
 .switch > span { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: transform .2s; }
 .switch.on > span { transform: translateX(20px); }
 .switch:disabled { opacity: .6; }
+/* tính lương */
+.pay-set { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+.pay-set .rb-pct input.pay-money { width: 110px; }
+.pay-set .pay-unit { width: 40px; white-space: nowrap; }
+.pay-time { padding: 6px 10px; border-radius: 10px; background: var(--fill); color: var(--text); font-size: 15px; }
+.pay-holidays { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 0.5px solid var(--sep); }
+.pay-holidays .chips { align-items: center; margin-top: 4px; }
+.pay-emp { width: 100%; text-align: left; }
+.pay-emp .chevron { color: var(--muted); }
+.pay-detail { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+.pay-start { display: flex; align-items: center; gap: 6px; }
+.pay-days { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.pay-day { background: var(--card); border-radius: 10px; padding: 8px 10px; }
+.pay-day.warn { box-shadow: inset 3px 0 0 var(--warn); }
+.pay-day-head { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 14px; }
+.pay-day-date { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pay-day-pay { font-variant-numeric: tabular-nums; white-space: nowrap; display: flex; gap: 6px; align-items: baseline; }
+.pay-tag { font-style: normal; font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 6px; background: var(--fill); }
+.pay-note { margin: 4px 0 0; }
+.pay-ask { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.pay-decide { display: grid; grid-template-columns: 72px 60px; gap: 6px; }
+.pay-decide .rb-step { padding: 5px 0; font-size: 14px; }
+.pay-day.off .pay-day-head, .pay-day.off .pay-ask > .small { opacity: .6; }
+.pay-day.off { padding-top: 6px; padding-bottom: 6px; }
+.pay-hours label { display: flex; align-items: center; gap: 8px; }
+.pay-hours input { width: 64px; text-align: center; }
+.pay-hours-edit { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.pay-rest-off { margin-top: 4px; font-size: 14px; }
+.pay-file { overflow-wrap: anywhere; }
+.pay-range { margin: 0; padding: 8px 16px; color: var(--warn); }
+.pay-hint { margin: 8px 16px 0; }
+/* yellow confirm buttons (Tính lương: Xác nhận số giờ) */
+.btn.confirm { background: #ffcc00; color: #1c1c1e; padding: 6px 14px; border-radius: 10px; font-size: 15px; }
+.btn.confirm:disabled { opacity: 0.45; }
+/* colored choice buttons (Tính lương): tinted when not chosen, solid when chosen */
+.rb-step.tone-green { background: rgba(52, 199, 89, 0.16); color: #248a3d; }
+.rb-step.tone-green.on { background: #34c759; color: #fff; }
+.rb-step.tone-orange { background: rgba(255, 149, 0, 0.16); color: #c93400; }
+.rb-step.tone-orange.on { background: #ff9500; color: #fff; }
+.rb-step.tone-red { background: rgba(255, 59, 48, 0.14); color: #d70015; }
+.rb-step.tone-red.on { background: #ff3b30; color: #fff; }
+@media (prefers-color-scheme: dark) {
+  .rb-step.tone-green { color: #30d158; }
+  .rb-step.tone-orange { color: #ffb340; }
+  .rb-step.tone-red { color: #ff6961; }
+}

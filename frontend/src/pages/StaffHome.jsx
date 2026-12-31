@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChartIcon, CheckIcon, ClipboardIcon, GearIcon, HistoryIcon, UsersIcon } from '../components/icons.jsx';
+import { ChartIcon, CheckIcon, ClipboardIcon, GearIcon, HistoryIcon, UsersIcon, WalletIcon } from '../components/icons.jsx';
 import { Segmented } from '../components/ui.jsx';
 import { getTheme, setTheme } from '../theme.js';
 
@@ -9,7 +9,7 @@ const THEMES = [
   { value: 'dark', label: 'Tối' },
 ];
 
-export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck, onOpenMine, onOpenAdmin, onOpenPmv, onOpenVote, onLogout }) {
+export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck, onOpenMine, onOpenAdmin, onOpenPmv, onOpenVote, onOpenPayroll, onLogout }) {
   const isAdmin = !!onOpenAdmin;
   const [theme, setThemeState] = useState(getTheme);
   const changeTheme = (t) => {
@@ -103,6 +103,17 @@ export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck
             </span>
             <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
           </button>
+      )}
+
+      {isAdmin && onOpenPayroll && (
+        <button className="menu-btn" onClick={onOpenPayroll} style={{ marginTop: 12 }}>
+          <span className="menu-icon" style={{ background: '#34c759' }}><WalletIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Tính lương</b>
+            <span className="muted small">Tính lương tháng từ bảng chấm công</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
       )}
 
       <div className="group theme-row">

@@ -1,0 +1,220 @@
+import express, { Router } from 'express';
+import { z } from 'zod';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import { ALERT, DEFAULT_SETTINGS, computeEmployee, lastDay, parseTimesheet } from '../payroll.js';
+
+const MONTH = /^\d{4}-\d{2}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const money = z.number().int().min(0).max(1e9);
+const h = (fn) => (req, res, next) => fn(req, res).catch(next);
+
+// Tính lương (admin). Everything is kept in the settings collection:
+//   paySettings                 rates and shift times (DEFAULT_SETTINGS)
+//   payTimesheet:YYYY-MM        { fileName, uploadedAt, uploadedBy, rows } — the month's attendance rows
+//   payNotes:YYYY-MM            { notes: { [code]: { [date]: { leave, leaveReviewed, overtime, reviewed, absent, workMinutes } } } }
+//   payEmployee:<code>          { startDate } — for thâm niên
+export default function payrollRoutes({ settings }) {
+  const r = Router();
+  const adm = [requireAuth, requireRole('admin')];
+  const get = async (k) => (await settings.find({ key: k }))[0] || null;
+  const put = async (k, patch) => {
+    const cur = await get(k);
+    if (cur) await settings.update(cur.id, patch);
+    else await settings.insert({ key: k, ...patch });
+  };
+  const loadSettings = async () => {
+    const doc = await get('paySettings');
+    const { id: _i, key: _k, createdAt: _c, updatedAt: _u, ...saved } = doc || {};
+    return { ...DEFAULT_SETTINGS, ...saved, shifts: { ...DEFAULT_SETTINGS.shifts, ...(saved.shifts || {}) } };
+  };
+  // the files of a stored month, oldest upload first (a month stored with one file has fileName / rows on the doc)
+  const filesOf = (doc) => {
+    if (!doc) return [];
+    if (Array.isArray(doc.files)) return doc.files;
+    return doc.rows ? [{ fileName: doc.fileName || 'Bảng chấm công', uploadedAt: doc.uploadedAt, uploadedBy: doc.uploadedBy, rows: doc.rows }] : [];
+  };
+  // All files of a month as one list of rows. An employee (by code) and day found in several files takes the rows of
+  // the latest uploaded file that has a punch that day — a file where the day is "V" (no punch, e.g. the other
+  // store's machine) does not wipe out the punches of another file; with no punch anywhere, the latest file's rows.
+  const mergeFiles = (files) => {
+    const pick = new Map();
+    for (const f of files) {
+      const byDay = new Map();
+      for (const x of f.rows) byDay.set(`${x.code}|${x.date}`, [...(byDay.get(`${x.code}|${x.date}`) || []), x]);
+      for (const [k, list] of byDay) {
+        const punched = list.some((x) => x.in != null || x.out != null);
+        const cur = pick.get(k);
+        if (!cur || punched || !cur.punched) pick.set(k, { list: list.map((x) => ({ ...x, file: f.fileName })), punched });
+      }
+    }
+    return [...pick.values()].flatMap((x) => x.list);
+  };
+  const months = async () => (await settings.find({}))
+    .map((x) => /^payTimesheet:(\d{4}-\d{2})$/.exec(x.key || '')?.[1]).filter(Boolean).sort().reverse();
+
+  // GET /admin/payroll?month=YYYY-MM (default: the latest uploaded month) -> the month's pay per employee
+  r.get('/admin/payroll', adm, h(async (req, res) => {
+    const all = await months();
+    const month = MONTH.test(req.query.month || '') ? req.query.month : all[0] || null;
+    const s = await loadSettings();
+    if (!month) return res.json({ months: all, month: null, settings: s, file: null, employees: [] });
+    const [sheet, notesDoc, docs] = await Promise.all([get(`payTimesheet:${month}`), get(`payNotes:${month}`), settings.find({})]);
+    const starts = new Map(docs.filter((x) => (x.key || '').startsWith('payEmployee:')).map((x) => [x.key.slice(12), x.startDate || null]));
+    const notes = notesDoc?.notes || {};
+    const files = filesOf(sheet);
+    const rows = mergeFiles(files);
+    const byCode = new Map();
+    for (const x of rows) byCode.set(x.code, [...(byCode.get(x.code) || []), x]);
+    const dates = rows.map((x) => x.date).sort();
+    // every date of the month up to today, so a day missing from the file (e.g. 31/12 when the file stops at 30/12)
+    // is asked about too: the admin marks it nghỉ or types the hours
+    const allDates = [];
+    if (dates.length) {
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const cap = lastDay(month) < today ? lastDay(month) : today; // a month still running stops at today
+      const end = dates.at(-1) > cap ? dates.at(-1) : cap;
+      for (let d = new Date(`${month}-01T00:00:00Z`); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+        allDates.push(d.toISOString().slice(0, 10));
+      }
+    }
+    const employees = [...byCode].map(([code, list]) => computeEmployee(
+      { code, name: list.find((x) => x.name)?.name || code, startDate: starts.get(code) },
+      list, notes[code] || {}, s, month, allDates,
+    )).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    res.json({
+      months: all, month, settings: s, alert: ALERT,
+      files: files.map(({ rows: list, ...f }) => {
+        const d = list.map((x) => x.date).sort();
+        return { ...f, rows: list.length, employees: new Set(list.map((x) => x.code)).size, from: d[0], to: d.at(-1) };
+      }),
+      range: rows.length ? { from: dates[0], to: dates.at(-1), lastDay: lastDay(month) } : null,
+      employees,
+    });
+  }));
+
+  // POST /admin/payroll/timesheet?name=<file name> with the .xlsx as the body. A month can hold several files (e.g. one
+  // per machine or per half month). The rows are grouped by month and added to each month as one file; uploading a
+  // file with the same name again replaces that file.
+  r.post('/admin/payroll/timesheet', [...adm, express.raw({ type: () => true, limit: '20mb' })], h(async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Thiếu file' });
+    const rows = parseTimesheet(req.body);
+    const byMonth = new Map();
+    for (const x of rows) byMonth.set(x.date.slice(0, 7), [...(byMonth.get(x.date.slice(0, 7)) || []), x]);
+    const fileName = String(req.query.name || '').slice(0, 200) || 'Bảng chấm công';
+    const uploadedAt = new Date().toISOString();
+    let replaced = false;
+    for (const [month, list] of byMonth) {
+      const k = `payTimesheet:${month}`;
+      const old = filesOf(await get(k));
+      replaced ||= old.some((f) => f.fileName === fileName);
+      const next = [...old.filter((f) => f.fileName !== fileName), { fileName, uploadedAt, uploadedBy: req.user.name, rows: list }];
+      await put(k, { files: next, fileName: null, rows: null });
+    }
+    res.json({
+      fileName, replaced,
+      months: [...byMonth.keys()].sort(),
+      rows: rows.length,
+      employees: new Set(rows.map((x) => x.code)).size,
+    });
+  }));
+
+  // DELETE /admin/payroll/timesheet?month=YYYY-MM&name=<file name>: remove one file from a month (the month goes away
+  // with its last file).
+  r.delete('/admin/payroll/timesheet', adm, h(async (req, res) => {
+    const month = String(req.query.month || '');
+    const name = String(req.query.name || '');
+    if (!MONTH.test(month)) return res.status(400).json({ error: 'Tháng không hợp lệ' });
+    const doc = await get(`payTimesheet:${month}`);
+    const old = filesOf(doc);
+    if (!old.some((f) => f.fileName === name)) return res.status(404).json({ error: 'Không có file này' });
+    const next = old.filter((f) => f.fileName !== name);
+    if (next.length) await put(`payTimesheet:${month}`, { files: next, fileName: null, rows: null });
+    else await settings.remove(doc.id);
+    res.json({ ok: true, left: next.length });
+  }));
+
+  r.put('/admin/payroll/settings', adm, h(async (req, res) => {
+    const shift = z.object({ start: z.string().regex(TIME), end: z.string().regex(TIME) });
+    const b = z.object({
+      baseRate: money, allowancePerDay: money, insurance: money,
+      seniorityPct: z.number().min(0).max(100), overtimePct: z.number().min(100).max(500),
+      doubleFromDay: z.number().int().min(1).max(32), holidayMultiplier: z.number().min(1).max(10),
+      ca2From: z.string().regex(TIME), ca2FullTo: z.string().regex(TIME),
+      shifts: z.object({ 1: shift, 2: shift }),
+    }).partial().strict().safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Cấu hình không hợp lệ' });
+    const cur = await loadSettings();
+    const next = { ...cur, ...b.data, shifts: { ...cur.shifts, ...(b.data.shifts || {}) } };
+    await put('paySettings', next);
+    res.json(next);
+  }));
+
+  // Ngày lễ of one month: { month, dates } replaces that month's holidays (other months kept).
+  r.put('/admin/payroll/holidays', adm, h(async (req, res) => {
+    const b = z.object({ month: z.string().regex(MONTH), dates: z.array(z.string().regex(DATE)).max(31) }).safeParse(req.body);
+    if (!b.success || b.data.dates.some((d) => !d.startsWith(b.data.month))) return res.status(400).json({ error: 'Ngày lễ không hợp lệ' });
+    const cur = await loadSettings();
+    const holidays = [...new Set([...(cur.holidays || []).filter((d) => !d.startsWith(b.data.month)), ...b.data.dates])].sort();
+    await put('paySettings', { ...cur, holidays });
+    res.json({ holidays });
+  }));
+
+  // Ngày vào làm of an employee (thâm niên): { startDate: YYYY-MM-DD | null }
+  r.put('/admin/payroll/employees/:code', adm, h(async (req, res) => {
+    const b = z.object({ startDate: z.string().regex(DATE).nullable() }).safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Ngày vào làm không hợp lệ' });
+    await put(`payEmployee:${String(req.params.code).slice(0, 40)}`, { startDate: b.data.startDate });
+    res.json({ ok: true });
+  }));
+
+  // The admin's decision on one day: { month, code, date, kind, value }
+  //   kind 'leave' | 'overtime': value true = xin phép / tăng ca, false = không, null = chưa xem
+  //   kind 'day' (a day with a punch missing or none): value 'off' = nghỉ, minutes (1–1440) = đi làm that long,
+  //   null = chưa xem
+  const noteInput = z.discriminatedUnion('kind', [
+    z.object({ kind: z.enum(['leave', 'overtime']), value: z.boolean().nullable() }),
+    z.object({ kind: z.literal('day'), value: z.union([z.literal('off'), z.number().int().min(1).max(1440), z.null()]) }),
+  ]);
+  const setDay = (day, kind, value) => {
+    if (kind === 'day') {
+      delete day.leave; delete day.leaveReviewed;
+      day.absent = value === 'off';
+      if (typeof value === 'number') day.workMinutes = value; else delete day.workMinutes;
+    } else {
+      const [yes, no] = kind === 'leave' ? ['leave', 'leaveReviewed'] : ['overtime', 'reviewed'];
+      day[yes] = value === true;
+      day[no] = value === false;
+    }
+  };
+  r.put('/admin/payroll/notes', adm, h(async (req, res) => {
+    const base = z.object({ month: z.string().regex(MONTH), code: z.string().min(1).max(40), date: z.string().regex(DATE) }).passthrough().safeParse(req.body);
+    const n = noteInput.safeParse(req.body);
+    if (!base.success || !n.success || !base.data.date.startsWith(base.data.month)) return res.status(400).json({ error: 'Ghi chú không hợp lệ' });
+    const { month, code, date } = base.data;
+    const k = `payNotes:${month}`;
+    const notes = (await get(k))?.notes || {};
+    const day = { ...(notes[code]?.[date] || {}) };
+    setDay(day, n.data.kind, n.data.value);
+    notes[code] = { ...(notes[code] || {}), [date]: day };
+    await put(k, { notes });
+    res.json({ ok: true });
+  }));
+
+  // Several days at once marked nghỉ: { month, code, dates: [YYYY-MM-DD] } (the "còn lại là nghỉ" button)
+  r.put('/admin/payroll/notes/off', adm, h(async (req, res) => {
+    const b = z.object({ month: z.string().regex(MONTH), code: z.string().min(1).max(40), dates: z.array(z.string().regex(DATE)).min(1).max(31) }).safeParse(req.body);
+    if (!b.success || b.data.dates.some((d) => !d.startsWith(b.data.month))) return res.status(400).json({ error: 'Danh sách ngày không hợp lệ' });
+    const { month, code, dates } = b.data;
+    const k = `payNotes:${month}`;
+    const notes = (await get(k))?.notes || {};
+    const mine = { ...(notes[code] || {}) };
+    for (const d of dates) { const day = { ...(mine[d] || {}) }; setDay(day, 'day', 'off'); mine[d] = day; }
+    notes[code] = mine;
+    await put(k, { notes });
+    res.json({ ok: true, count: dates.length });
+  }));
+
+  return r;
+}

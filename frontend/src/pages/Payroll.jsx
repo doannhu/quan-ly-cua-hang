@@ -1,0 +1,436 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
+import { UploadIcon } from '../components/icons.jsx';
+import { Chevron, useDialog } from '../components/ui.jsx';
+
+// Tính lương (admin, from the home screen): upload the attendance export (bảng chấm công .xlsx), set the rates, and
+// read each employee's pay for the month (GET /admin/payroll). No shift schedule: the shift of a day comes from the
+// check-in time. Days that are short of the shift, miss a punch, or run past the end of the shift wait for the admin:
+// «Xin phép» counts the full shift, «Tăng ca» pays the time after the shift as overtime.
+const money = (n) => `${Math.round(n || 0).toLocaleString('vi-VN')}đ`;
+const hours = (n) => `${(n || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} giờ`;
+const dm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '');
+const weekday = (iso) => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(`${iso}T00:00:00`).getDay()];
+const stamp = (s) => (s ? new Date(s).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+const monthLabel = (ym) => `Tháng ${Number(ym.slice(5))}/${ym.slice(0, 4)}`;
+const digits = (v) => v.replace(/[^\d]/g, '').slice(0, 10);
+
+// the rates and shift times (PUT /admin/payroll/settings)
+const MONEY_FIELDS = [
+  { key: 'baseRate', label: 'Lương giờ cơ bản', unit: 'đ/giờ' },
+  { key: 'allowancePerDay', label: 'Phụ cấp mỗi ngày công', unit: 'đ' },
+  { key: 'insurance', label: 'Bảo hiểm trừ mỗi tháng', unit: 'đ' },
+];
+const NUM_FIELDS = [
+  { key: 'seniorityPct', label: 'Thâm niên: cộng mỗi năm', unit: '%' },
+  { key: 'overtimePct', label: 'Tăng ca (so với lương giờ)', unit: '%' },
+  { key: 'doubleFromDay', label: 'Gấp đôi từ ngày công thứ', unit: '' },
+  { key: 'holidayMultiplier', label: 'Ngày lễ nhân', unit: 'lần' },
+];
+const TIME_FIELDS = [
+  { get: (s) => s.shifts[1].start, set: (s, v) => ({ ...s, shifts: { ...s.shifts, 1: { ...s.shifts[1], start: v } } }), label: 'Ca 1 bắt đầu' },
+  { get: (s) => s.shifts[1].end, set: (s, v) => ({ ...s, shifts: { ...s.shifts, 1: { ...s.shifts[1], end: v } } }), label: 'Ca 1 kết thúc' },
+  { get: (s) => s.shifts[2].start, set: (s, v) => ({ ...s, shifts: { ...s.shifts, 2: { ...s.shifts[2], start: v } } }), label: 'Ca 2 bắt đầu' },
+  { get: (s) => s.shifts[2].end, set: (s, v) => ({ ...s, shifts: { ...s.shifts, 2: { ...s.shifts[2], end: v } } }), label: 'Ca 2 kết thúc' },
+  { get: (s) => s.ca2From, set: (s, v) => ({ ...s, ca2From: v }), label: 'Chấm vào từ giờ này là Ca 2' },
+  { get: (s) => s.ca2FullTo, set: (s, v) => ({ ...s, ca2FullTo: v }), label: 'Ca 2 ra từ giờ này tính đủ ca' },
+];
+
+function Settings({ settings, month, onSaved, fail }) {
+  const toForm = (s) => ({ ...s, ...Object.fromEntries([...MONEY_FIELDS, ...NUM_FIELDS].map(({ key }) => [key, String(s[key])])) });
+  const [form, setForm] = useState(() => toForm(settings));
+  const [open, setOpen] = useState(!settings.baseRate);
+  const [busy, setBusy] = useState(false);
+  const [day, setDay] = useState('');
+  useEffect(() => setForm(toForm(settings)), [settings]);
+  const num = (v) => Number(String(v).replace(',', '.'));
+  const body = {
+    ...Object.fromEntries([...MONEY_FIELDS, ...NUM_FIELDS].map(({ key }) => [key, num(form[key])])),
+    shifts: form.shifts, ca2From: form.ca2From, ca2FullTo: form.ca2FullTo,
+  };
+  const valid = [...MONEY_FIELDS, ...NUM_FIELDS].every(({ key }) => form[key] !== '' && Number.isFinite(num(form[key])));
+  const changed = valid && JSON.stringify(body) !== JSON.stringify({
+    ...Object.fromEntries([...MONEY_FIELDS, ...NUM_FIELDS].map(({ key }) => [key, settings[key]])),
+    shifts: settings.shifts, ca2From: settings.ca2From, ca2FullTo: settings.ca2FullTo,
+  });
+  const save = async () => {
+    setBusy(true);
+    try { await api.put('/admin/payroll/settings', body); await onSaved(); } catch (e) { fail(e); } finally { setBusy(false); }
+  };
+  const holidays = (settings.holidays || []).filter((d) => month && d.startsWith(month));
+  const setHolidays = async (dates) => {
+    try { await api.put('/admin/payroll/holidays', { month, dates }); setDay(''); await onSaved(); } catch (e) { fail(e); }
+  };
+  return (
+    <>
+      <h3 className="group-title">Cách tính</h3>
+      <div className="group">
+        <button className="row rate-shift-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="rb-name">
+            <b>{settings.baseRate ? `Lương giờ ${money(settings.baseRate)}` : 'Chưa nhập lương giờ cơ bản'}</b>
+            <span className="muted small">
+              Ca 1 {settings.shifts[1].start}–{settings.shifts[1].end} · Ca 2 {settings.shifts[2].start}–{settings.shifts[2].end}
+              {' '}· từ ngày công {settings.doubleFromDay} ×2 · lễ ×{settings.holidayMultiplier}
+            </span>
+          </span>
+          <Chevron open={open} />
+        </button>
+        {open && (
+          <div className="saved-day-body pay-set">
+            {MONEY_FIELDS.map(({ key, label, unit }) => (
+              <label key={key} className="rb-line">
+                <span>{label}</span>
+                <span className="rb-pct">
+                  <input className="pay-money" inputMode="numeric" value={form[key] ? Number(form[key]).toLocaleString('vi-VN') : form[key]}
+                    onChange={(e) => setForm({ ...form, [key]: digits(e.target.value) })} />
+                  <span className="muted small pay-unit">{unit}</span>
+                </span>
+              </label>
+            ))}
+            {NUM_FIELDS.map(({ key, label, unit }) => (
+              <label key={key} className="rb-line">
+                <span>{label}</span>
+                <span className="rb-pct">
+                  <input inputMode="decimal" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value.replace(/[^\d.,]/g, '').slice(0, 5) })} />
+                  <span className="muted small pay-unit">{unit}</span>
+                </span>
+              </label>
+            ))}
+            {TIME_FIELDS.map((f) => (
+              <label key={f.label} className="rb-line">
+                <span>{f.label}</span>
+                <input type="time" className="pay-time" value={f.get(form)} onChange={(e) => e.target.value && setForm(f.set(form, e.target.value))} />
+              </label>
+            ))}
+            <button className="btn primary block rb-save" disabled={busy || !changed} onClick={save}>
+              {busy ? 'Đang lưu…' : changed ? 'Lưu và tính lại' : 'Đã lưu'}
+            </button>
+            {month && (
+              <div className="pay-holidays">
+                <b>Ngày lễ {monthLabel(month).toLowerCase()}</b>
+                <div className="chips">
+                  {holidays.map((d) => (
+                    <span key={d} className="chip">{dm(d)}<button aria-label={`Bỏ ngày lễ ${dm(d)}`} onClick={() => setHolidays(holidays.filter((x) => x !== d))}>×</button></span>
+                  ))}
+                  <input type="date" className="pay-time" aria-label="Thêm ngày lễ" value={day}
+                    min={`${month}-01`} max={`${month}-31`} onChange={(e) => setDay(e.target.value)} />
+                  <button className="chip add" disabled={!day || !day.startsWith(month) || holidays.includes(day)} onClick={() => setHolidays([...holidays, day])}>+ Thêm</button>
+                </div>
+              </div>
+            )}
+            <p className="muted small rb-hint">
+              Mỗi ngày chỉ áp một hệ số cao nhất: ngày lễ ×{settings.holidayMultiplier}, từ ngày công thứ {settings.doubleFromDay} của
+              nhân viên ×2, còn lại ×1. Giờ vào và ra làm tròn xuống 5 phút, chỉ tính trong giờ ca.
+            </p>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+// the admin's decision on a flagged day: yes / no, tap again to undo
+function Decide({ label, status, onSet }) {
+  return (
+    <span className="pay-decide">
+      <button className={`rb-step tone-green${status === 'yes' ? ' on' : ''}`} onClick={() => onSet(status === 'yes' ? null : true)}>{label}</button>
+      <button className={`rb-step tone-red${status === 'no' ? ' on' : ''}`} onClick={() => onSet(status === 'no' ? null : false)}>Không</button>
+    </span>
+  );
+}
+
+// "8", "7,5", "7.5" or "7:30" -> minutes; null if not a sensible number of hours
+const parseHours = (v) => {
+  const t = String(v || '').trim();
+  const m = t.match(/^(\d{1,2}):(\d{2})$/);
+  const n = m ? Number(m[1]) * 60 + Number(m[2]) : Math.round(Number(t.replace(',', '.')) * 60);
+  return Number.isFinite(n) && n >= 1 && n <= 1440 ? n : null;
+};
+
+const hoursText = (m) => String(Math.round((m / 60) * 100) / 100).replace('.', ',');
+
+// A day with only the check-in or only the check-out: the employee came, the admin confirms how many hours (suggested
+// from the punch and the shift).
+function HalfDay({ d, onSet }) {
+  const [edit, setEdit] = useState(d.dayStatus === 'pending');
+  const [val, setVal] = useState(hoursText(d.manual ? d.minutes : d.suggestMinutes));
+  useEffect(() => { setEdit(d.dayStatus === 'pending'); setVal(hoursText(d.manual ? d.minutes : d.suggestMinutes)); }, [d.dayStatus, d.minutes, d.suggestMinutes]);
+  const mins = parseHours(val);
+  const what = d.missing === 'in' ? `Chỉ có giờ ra ${d.out}` : `Chỉ có giờ vào ${d.in}`;
+  if (!edit) {
+    return (
+      <div className="pay-ask">
+        <span className="small">{what} · đã xác nhận {hours(d.minutes / 60)}</span>
+        <button className="btn link" onClick={() => setEdit(true)}>Sửa</button>
+      </div>
+    );
+  }
+  return (
+    <div className="pay-ask pay-hours">
+      <span className={`small${d.dayStatus === 'pending' ? ' d-warn' : ''}`}>{what} · xác nhận số giờ làm</span>
+      <span className="pay-hours-edit">
+        <input className="pay-time" inputMode="decimal" value={val} onChange={(ev) => setVal(ev.target.value.slice(0, 5))} aria-label="Số giờ làm" />
+        <span className="small">giờ</span>
+        {d.dayStatus === 'worked' && <button className="btn link" onClick={() => setEdit(false)}>Huỷ</button>}
+        <button className="btn confirm" disabled={!mins} onClick={() => onSet(mins)}>Xác nhận</button>
+      </span>
+    </div>
+  );
+}
+
+// A day with no punch at all: nghỉ, or quên chấm công — then the admin types the hours worked. A day the uploaded
+// files do not reach yet (noFile, e.g. 31/12 when the file stops at 30/12) opens straight on the hours box.
+function MissingDay({ d, noFile, onSet }) {
+  const [edit, setEdit] = useState(noFile && d.dayStatus === 'pending');
+  const [val, setVal] = useState(() => hoursText(d.manual ? d.minutes : d.shiftMinutes));
+  const open = () => { setVal(hoursText(d.manual ? d.minutes : d.shiftMinutes)); setEdit(true); };
+  const mins = parseHours(val);
+  const what = noFile ? 'Chưa có trong file chấm công' : 'Không có giờ chấm công';
+  const status = d.dayStatus === 'off' ? 'Nghỉ' : d.dayStatus === 'worked' ? `Đi làm ${hours(d.minutes / 60)} (admin nhập)`
+    : noFile ? 'nhập số giờ làm' : 'nghỉ hay quên chấm công?';
+  return (
+    <>
+      <div className="pay-ask">
+        <span className={`small${d.dayStatus === 'pending' ? ' d-warn' : ''}`}>{what} · {status}</span>
+        <span className="pay-decide">
+          <button className={`rb-step tone-orange${d.dayStatus === 'off' ? ' on' : ''}`} onClick={() => { setEdit(false); onSet(d.dayStatus === 'off' ? null : 'off'); }}>Nghỉ</button>
+          <button className={`rb-step tone-green${d.dayStatus === 'worked' || edit ? ' on' : ''}`} onClick={() => (edit ? setEdit(false) : open())}>Đi làm</button>
+        </span>
+      </div>
+      {edit && (
+        <div className="pay-ask pay-hours">
+          <label className="small">Số giờ làm
+            <input className="pay-time" inputMode="decimal" value={val} onChange={(ev) => setVal(ev.target.value.slice(0, 5))} aria-label="Số giờ làm" autoFocus />
+          </label>
+          <span>
+            {d.dayStatus === 'worked' && <button className="btn link" onClick={() => { setEdit(false); onSet(null); }}>Bỏ</button>}
+            <button className="btn confirm" disabled={!mins} onClick={() => { setEdit(false); onSet(mins); }}>Xác nhận</button>
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Employee({ e, month, range, alert, onChanged, fail }) {
+  const [open, setOpen] = useState(false);
+  const [start, setStart] = useState(e.startDate || '');
+  useEffect(() => setStart(e.startDate || ''), [e.startDate]);
+  const t = e.totals;
+  const note = async (date, kind, value) => {
+    try { await api.put('/admin/payroll/notes', { month, code: e.code, date, kind, value }); await onChanged(); } catch (err) { fail(err); }
+  };
+  // days outside the uploaded files: the admin types the hours for those one by one
+  const noFile = (date) => !!range && (date < range.from || date > range.to);
+  // days in the files with no punch at all, still undecided -> one tap marks them all nghỉ
+  const blank = e.days.filter((d) => d.missing === 'both' && d.dayStatus === 'pending' && !noFile(d.date)).map((d) => d.date);
+  const restOff = async () => {
+    try { await api.put('/admin/payroll/notes/off', { month, code: e.code, dates: blank }); await onChanged(); } catch (err) { fail(err); }
+  };
+  const saveStart = async () => {
+    try { await api.put(`/admin/payroll/employees/${encodeURIComponent(e.code)}`, { startDate: start || null }); await onChanged(); } catch (err) { fail(err); }
+  };
+  return (
+    <>
+      <button className="row rb-row pay-emp" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="rb-name">
+          <b>{e.name}</b>
+          <span className="muted small">
+            {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
+          </span>
+          {t.pending > 0 && <span className="small d-warn">{t.pending} ngày chờ xác nhận</span>}
+        </span>
+        <b className="rb-total">{money(t.net)}</b>
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <div className="saved-day-body pay-detail">
+          <div className="rb-line">
+            <span>Ngày vào làm <span className="muted small">(thâm niên {e.years} năm)</span></span>
+            <span className="pay-start">
+              <input type="date" className="pay-time" value={start} onChange={(ev) => setStart(ev.target.value)} aria-label="Ngày vào làm" />
+              {start !== (e.startDate || '') && <button className="btn link" onClick={saveStart}>Lưu</button>}
+            </span>
+          </div>
+          <div className="rb-line"><span>Lương giờ</span><b>{money(e.rate)}</b></div>
+          <div className="rb-line"><span>Lương giờ công ({hours(t.hours)})</span><b>{money(t.regularPay)}</b></div>
+          {t.doublePay > 0 && <div className="rb-line muted small"><span>· trong đó ×2 ({hours(t.doubleHours)})</span><span>{money(t.doublePay)}</span></div>}
+          {t.holidayPay > 0 && <div className="rb-line muted small"><span>· trong đó ngày lễ ({hours(t.holidayHours)})</span><span>{money(t.holidayPay)}</span></div>}
+          {t.overtimePay > 0 && <div className="rb-line"><span>Tăng ca ({hours(t.overtimeHours)})</span><b>{money(t.overtimePay)}</b></div>}
+          {t.allowance > 0 && <div className="rb-line"><span>Phụ cấp ({t.workDays} ngày)</span><b>{money(t.allowance)}</b></div>}
+          {t.insurance > 0 && <div className="rb-line"><span>Bảo hiểm</span><b>−{money(t.insurance)}</b></div>}
+          <div className="rb-line rb-strong"><span>Thực nhận</span><b>{money(t.net)}</b></div>
+          {blank.length > 0 && (
+            <button className="btn block pay-rest-off" onClick={restOff}>
+              Các ngày không chấm công còn lại là nghỉ ({blank.length} ngày)
+            </button>
+          )}
+          <div className="pay-days">
+            {e.days.map((d) => (
+              <div key={d.date} className={`pay-day${d.flags.length || d.dayStatus === 'pending' ? ' warn' : ''}${d.dayStatus === 'off' ? ' off' : ''}`}>
+                <div className="pay-day-head">
+                  <span className="pay-day-date">{weekday(d.date)} {dm(d.date)}</span>
+                  <span className="muted small">
+                    {d.missing === 'both' ? '—' : <>Ca {d.shift} · {d.in || '…'}–{d.out || '…'}{d.from && ` → ${d.from}–${d.to}`}</>}
+                  </span>
+                  <span className="pay-day-pay">
+                    {d.holiday ? <em className="pay-tag">Lễ</em> : d.double ? <em className="pay-tag">×2</em> : null}
+                    {d.dayStatus === 'off' ? 'Nghỉ' : d.dayStatus === 'pending' ? '?' : hours(d.minutes / 60)}
+                  </span>
+                </div>
+                {d.missing === 'both' && <MissingDay d={d} noFile={noFile(d.date)} onSet={(v) => note(d.date, 'day', v)} />}
+                {(d.missing === 'in' || d.missing === 'out') && <HalfDay d={d} onSet={(v) => note(d.date, 'day', v)} />}
+                {d.otMinutes > 0 && <p className="small pay-note">+ tăng ca {hours(d.otMinutes / 60)} · {money(d.otPay)}</p>}
+                {d.flags.map((f) => <p key={f} className="small d-warn pay-note">{f}</p>)}
+                {d.info.map((f) => <p key={f} className="muted small pay-note">{f}</p>)}
+                {d.leaveAlert && (
+                  <div className="pay-ask">
+                    <span className="small">Vào muộn {d.lateMinutes}′ · về sớm {d.earlyMinutes}′. Xin phép (tính đủ ca)?</span>
+                    <Decide label="Xin phép" status={d.leaveStatus} onSet={(v) => note(d.date, 'leave', v)} />
+                  </div>
+                )}
+                {d.overtimeAlert && (
+                  <div className="pay-ask">
+                    <span className="small">Ra sau ca {d.extraMinutes}′. Tính tăng ca?</span>
+                    <Decide label="Tăng ca" status={d.overtimeStatus} onSet={(v) => note(d.date, 'overtime', v)} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="muted small rb-hint">
+            Ngày không chấm công: chọn Nghỉ, hoặc Đi làm rồi nhập số giờ (ví dụ 8, 7,5 hay 7:30). Ngày chưa có trong file
+            chấm công: nhập số giờ rồi Xác nhận, hoặc chọn Nghỉ. Ngày chỉ có giờ vào hoặc
+            giờ ra: xác nhận số giờ làm (đã gợi ý theo giờ chấm và ca). Hỏi xin phép
+            khi muộn + sớm quá {alert} phút, hỏi tăng ca khi ở lại sau ca quá {alert} phút.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function Payroll({ onBack }) {
+  const [dialog, ask] = useDialog();
+  const [data, setData] = useState(null);
+  const [month, setMonth] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  const fail = (e) => ask({ title: 'Lỗi', message: e.message, actions: [{ label: 'OK', style: 'bold' }] });
+  const load = (m = month) => api.get(`/admin/payroll${m ? `?month=${m}` : ''}`).then((d) => { setData(d); setMonth(d.month); }).catch(fail);
+  useEffect(() => { load(); }, []);
+
+  // one or several .xlsx at once; each is read on its own, so one bad file does not stop the others
+  const upload = async (list) => {
+    const files = [...(list || [])];
+    if (!files.length) return;
+    setBusy(true);
+    const done = [];
+    const failed = [];
+    let last = null;
+    for (const file of files) {
+      try {
+        const r = await api.postFile(`/admin/payroll/timesheet?name=${encodeURIComponent(file.name)}`, file);
+        last = r.months.at(-1);
+        done.push(`${file.name}: ${r.rows} dòng, ${r.employees} nhân viên · ${r.months.map(monthLabel).join(', ')}${r.replaced ? ' (thay file cùng tên)' : ''}`);
+      } catch (e) { failed.push(`${file.name}: ${e.message}`); }
+    }
+    if (fileRef.current) fileRef.current.value = '';
+    await load(last || month);
+    setBusy(false);
+    ask({
+      title: failed.length ? (done.length ? 'Có file không tải được' : 'Không tải được file') : `Đã tải ${done.length} bảng chấm công`,
+      message: [...done, ...failed].join('\n'),
+      actions: [{ label: 'OK', style: 'bold' }],
+    });
+  };
+  const removeFile = (f) => ask({
+    title: 'Xoá bảng chấm công?',
+    message: `Bỏ file «${f.fileName}» khỏi ${monthLabel(month).toLowerCase()}. Lương sẽ tính lại theo các file còn lại.`,
+    actions: [{ label: 'Huỷ' }, {
+      label: 'Xoá', style: 'danger',
+      onClick: async () => {
+        try {
+          await api.del(`/admin/payroll/timesheet?month=${month}&name=${encodeURIComponent(f.fileName)}`);
+          await load(month);
+        } catch (e) { fail(e); }
+      },
+    }],
+  });
+
+  const months = data?.months || [];
+  const at = months.indexOf(month);
+  const total = (data?.employees || []).reduce((s, e) => s + e.totals.net, 0);
+  const pending = (data?.employees || []).reduce((s, e) => s + e.totals.pending, 0);
+  return (
+    <main className="page">
+      <header className="nav">
+        <button className="btn link back" onClick={onBack}>
+          <svg width="10" height="18" viewBox="0 0 10 18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 1L1 9l8 8" /></svg>
+          Trang chủ
+        </button>
+      </header>
+      <h1 className="page-title">Tính lương</h1>
+      {!data && <p className="muted center">Đang tải…</p>}
+      {data && (
+        <>
+          {month && (
+            <div className="group month-pick">
+              <button className="btn link month-step" aria-label="Tháng trước" disabled={at < 0 || at >= months.length - 1} onClick={() => load(months[at + 1])}>‹</button>
+              <b className="month-label">{monthLabel(month)}</b>
+              <button className="btn link month-step" aria-label="Tháng sau" disabled={at <= 0} onClick={() => load(months[at - 1])}>›</button>
+            </div>
+          )}
+          <h3 className="group-title">Bảng chấm công{data.files?.length ? ` · ${data.files.length} file` : ''}</h3>
+          <div className="group">
+            {(data.files || []).map((f) => (
+              <div key={f.fileName} className="row rb-row">
+                <span className="rb-name">
+                  <b className="pay-file">{f.fileName}</b>
+                  <span className="muted small">
+                    {f.employees} nhân viên · {f.rows} dòng · {dm(f.from)}–{dm(f.to)} · tải {stamp(f.uploadedAt)}{f.uploadedBy && ` bởi ${f.uploadedBy}`}
+                  </span>
+                </span>
+                <button className="btn link danger-text" onClick={() => removeFile(f)}>Xoá</button>
+              </div>
+            ))}
+            {data.range && data.range.to < data.range.lastDay && (
+              <p className="muted small pay-range">
+                Chấm công đến {dm(data.range.to)}, chưa đủ tháng. Tải thêm file, hoặc nhập số giờ các ngày từ {dm(data.range.to.slice(0, 8) + String(Number(data.range.to.slice(8)) + 1).padStart(2, '0'))} ở từng nhân viên.
+              </p>
+            )}
+            <button className="add-row" disabled={busy} onClick={() => fileRef.current?.click()}>
+              <UploadIcon size={18} /> {busy ? 'Đang đọc file…' : data.files?.length ? 'Tải thêm bảng chấm công' : 'Tải bảng chấm công (.xlsx)'}
+            </button>
+            <input ref={fileRef} type="file" hidden multiple accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={(e) => upload(e.target.files)} />
+          </div>
+          <p className="muted small pay-hint">
+            Chọn được nhiều file một lần (mỗi máy chấm công hoặc mỗi đợt một file). Một người cùng một ngày có trong nhiều
+            file thì lấy file tải sau có giờ chấm; tải lại file cùng tên sẽ thay file cũ.
+          </p>
+          <Settings settings={data.settings} month={month} onSaved={() => load()} fail={fail} />
+          {data.employees.length > 0 && (
+            <>
+              <h3 className="group-title">Lương {monthLabel(month).toLowerCase()} · {data.employees.length} nhân viên</h3>
+              <div className="group">
+                <div className="row rb-row rb-sum">
+                  <span className="rb-name">
+                    <b>Tổng thực nhận</b>
+                    {pending > 0
+                      ? <span className="small d-warn">{pending} ngày chờ xác nhận (đang chưa tính các ngày đó)</span>
+                      : <span className="muted small">Đã xác nhận hết các ngày cần xem</span>}
+                  </span>
+                  <b className="rb-total">{money(total)}</b>
+                </div>
+                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} alert={data.alert} onChanged={() => load()} fail={fail} />)}
+              </div>
+            </>
+          )}
+          {!data.employees.length && <p className="muted center">Chưa có bảng chấm công. Tải file xuất từ máy chấm công để tính lương.</p>}
+        </>
+      )}
+      {dialog}
+    </main>
+  );
+}
