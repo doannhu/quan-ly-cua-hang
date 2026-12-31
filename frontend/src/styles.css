@@ -882,3 +882,4 @@ button.sale-kind { width: 100%; text-align: left; }
   .rb-step.tone-orange { color: #ffb340; }
   .rb-step.tone-red { color: #ff6961; }
 }
+.pay-account { max-width: 55%; font-size: 15px; padding: 4px 6px; border-radius: 8px; background: var(--fill); color: var(--text); border: 0; }

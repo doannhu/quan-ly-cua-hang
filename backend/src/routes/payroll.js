@@ -2,6 +2,9 @@ import express, { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { ALERT, DEFAULT_SETTINGS, computeEmployee, lastDay, parseTimesheet } from '../payroll.js';
+import { nowParts } from './reports.js';
+import { KINDS, DEFAULT_BONUS, bonusOf, round3 } from './sales.js';
+import { nameKey, ratingService, splitBonus } from './ratings.js';
 
 const MONTH = /^\d{4}-\d{2}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -13,8 +16,18 @@ const h = (fn) => (req, res, next) => fn(req, res).catch(next);
 //   paySettings                 rates and shift times (DEFAULT_SETTINGS)
 //   payTimesheet:YYYY-MM        { fileName, uploadedAt, uploadedBy, rows } — the month's attendance rows
 //   payNotes:YYYY-MM            { notes: { [code]: { [date]: { leave, leaveReviewed, overtime, reviewed, absent, workMinutes } } } }
-//   payEmployee:<code>          { startDate } — for thâm niên
-export default function payrollRoutes({ settings }) {
+//   payEmployee:<code>          { startDate, userId } — for thâm niên; the account (userId, 'none' = no account) when the
+//                               name in the timesheet does not match one by itself
+//
+// Thưởng (from the month's sales reports, at the current thưởng bán hàng rates): only staff in the bầu chọn list who
+// sent sales reports that month get it. Each keeps 70% of their own thưởng bán hàng; the other 30% of everyone's goes
+// into one quỹ chung: 2/3 of it is shared equally among them, 1/3 by bầu chọn points (as on the bầu chọn page:
+// points × X, rounded down to 1.000đ, someone nobody rated counts with the team's average).
+export const OWN_SHARE = 0.7;
+export const EQUAL_SHARE = 2 / 3;
+export default function payrollRoutes(deps) {
+  const { settings, users, sales } = deps;
+  const ratingsOf = ratingService(deps);
   const r = Router();
   const adm = [requireAuth, requireRole('admin')];
   const get = async (k) => (await settings.find({ key: k }))[0] || null;
@@ -50,6 +63,42 @@ export default function payrollRoutes({ settings }) {
     }
     return [...pick.values()].flatMap((x) => x.list);
   };
+  // the month's thưởng per listed staff member who sent sales reports (see the top of the file)
+  const bonusOfMonth = async (month) => {
+    const today = nowParts().date;
+    const upTo = month === today.slice(0, 7) ? today : lastDay(month);
+    const [list, [rateDoc], staff] = await Promise.all([
+      sales.find({ date: { $gte: `${month}-01`, $lte: upTo } }), settings.find({ key: 'salesBonus' }), ratingsOf.staffList(),
+    ]);
+    const rates = Object.fromEntries(KINDS.map(({ key: k }) => [k, Number.isInteger(rateDoc?.[k]) ? rateDoc[k] : DEFAULT_BONUS[k]]));
+    const byUser = new Map();
+    for (const x of list) byUser.set(x.userId, [...(byUser.get(x.userId) || []), x]);
+    const kindsOf = (l) => Object.fromEntries(KINDS.map(({ key: k }) => [k, round3(l.reduce((t, x) => t + (x[k]?.qty || 0), 0))]));
+    const eligible = staff.filter((c) => byUser.has(c.id));
+    const own = new Map(eligible.map((c) => [c.id, bonusOf(kindsOf(byUser.get(c.id)), rates)]));
+    const salesTotal = [...own.values()].reduce((t, v) => t + v, 0);
+    const fund = Math.round(salesTotal * (1 - OWN_SHARE));
+    const equalPool = Math.round(fund * EQUAL_SHARE);
+    const ratingPool = fund - equalPool;
+    const equalEach = eligible.length ? Math.floor(equalPool / eligible.length / 1000) * 1000 : 0;
+    const lock = await ratingsOf.lockOf(month);
+    const view = lock?.snapshot || await ratingsOf.adminView(month);
+    const points = new Map(view.staff.map((x) => [x.id, x.points ?? null]));
+    const split = splitBonus(eligible.map((c) => ({ id: c.id, name: c.name, points: points.get(c.id) ?? null })), ratingPool);
+    const byRating = new Map(split.rows.map((x) => [x.id, x]));
+    const people = eligible.map((c) => {
+      const sb = own.get(c.id);
+      const x = byRating.get(c.id);
+      const mine = Math.round(sb * OWN_SHARE);
+      return { id: c.id, name: c.name, salesBonus: sb, own: mine, equal: equalEach, rating: x.total, points: x.points, usedPoints: x.usedPoints,
+        estimated: x.estimated, total: mine + equalEach + x.total };
+    });
+    return {
+      upTo: month === today.slice(0, 7) ? today : null, salesTotal, fund, equalPool, ratingPool, equalEach,
+      perPoint: split.perPoint, ratingLocked: !!lock, people,
+    };
+  };
+
   const months = async () => (await settings.find({}))
     .map((x) => /^payTimesheet:(\d{4}-\d{2})$/.exec(x.key || '')?.[1]).filter(Boolean).sort().reverse();
 
@@ -60,7 +109,21 @@ export default function payrollRoutes({ settings }) {
     const s = await loadSettings();
     if (!month) return res.json({ months: all, month: null, settings: s, file: null, employees: [] });
     const [sheet, notesDoc, docs] = await Promise.all([get(`payTimesheet:${month}`), get(`payNotes:${month}`), settings.find({})]);
-    const starts = new Map(docs.filter((x) => (x.key || '').startsWith('payEmployee:')).map((x) => [x.key.slice(12), x.startDate || null]));
+    const empDocs = docs.filter((x) => (x.key || '').startsWith('payEmployee:'));
+    const starts = new Map(empDocs.map((x) => [x.key.slice(12), x.startDate || null]));
+    const links = new Map(empDocs.filter((x) => x.userId).map((x) => [x.key.slice(12), x.userId]));
+    const [accountList, bonus] = await Promise.all([users.find({ active: true }), bonusOfMonth(month)]);
+    const accounts = accountList.filter((u) => u.role !== 'admin').map((u) => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    const byKey = new Map(accounts.map((u) => [nameKey(u.name), u]));
+    // the account of a timesheet name: the one the admin picked, else the same name ("myvo"), else the first word if
+    // that is an account ("MY LE" -> my)
+    const accountOf = (code, name) => {
+      const id = links.get(code);
+      if (id) return id === 'none' ? { account: null, linked: 'manual' } : { account: accounts.find((u) => u.id === id) || null, linked: 'manual' };
+      const u = byKey.get(nameKey(name)) || byKey.get(nameKey(String(name).trim().split(/\s+/)[0]));
+      return { account: u || null, linked: u ? 'auto' : null };
+    };
+    const bonusOf2 = new Map(bonus.people.map((p) => [p.id, p]));
     const notes = notesDoc?.notes || {};
     const files = filesOf(sheet);
     const rows = mergeFiles(files);
@@ -79,10 +142,20 @@ export default function payrollRoutes({ settings }) {
         allDates.push(d.toISOString().slice(0, 10));
       }
     }
+    const paidIds = new Set();
     const employees = [...byCode].map(([code, list]) => computeEmployee(
       { code, name: list.find((x) => x.name)?.name || code, startDate: starts.get(code) },
       list, notes[code] || {}, s, month, allDates,
-    )).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    )).sort((a, b) => a.name.localeCompare(b.name, 'vi')).map((e) => {
+      const { account, linked } = accountOf(e.code, e.name);
+      // one account's thưởng goes to one timesheet name only (the first, if two are linked to it)
+      const taken = !!account && paidIds.has(account.id);
+      const b = account && !taken ? bonusOf2.get(account.id) || null : null;
+      if (b) paidIds.add(account.id);
+      const bonusTotal = b?.total || 0;
+      return { ...e, account, linked, sharedAccount: taken, bonus: b, totals: { ...e.totals, bonus: bonusTotal, net: e.totals.net + bonusTotal } };
+    });
+    bonus.unpaid = bonus.people.filter((p) => !paidIds.has(p.id)).map((p) => ({ id: p.id, name: p.name, total: p.total }));
     res.json({
       months: all, month, settings: s, alert: ALERT,
       files: files.map(({ rows: list, ...f }) => {
@@ -90,7 +163,7 @@ export default function payrollRoutes({ settings }) {
         return { ...f, rows: list.length, employees: new Set(list.map((x) => x.code)).size, from: d[0], to: d.at(-1) };
       }),
       range: rows.length ? { from: dates[0], to: dates.at(-1), lastDay: lastDay(month) } : null,
-      employees,
+      employees, bonus, accounts,
     });
   }));
 
@@ -161,11 +234,17 @@ export default function payrollRoutes({ settings }) {
     res.json({ holidays });
   }));
 
-  // Ngày vào làm of an employee (thâm niên): { startDate: YYYY-MM-DD | null }
+  // An employee's ngày vào làm (thâm niên) and/or account (for thưởng):
+  //   { startDate?: YYYY-MM-DD | null, userId?: <account id> | 'none' (no account) | null (match by name again) }
   r.put('/admin/payroll/employees/:code', adm, h(async (req, res) => {
-    const b = z.object({ startDate: z.string().regex(DATE).nullable() }).safeParse(req.body);
-    if (!b.success) return res.status(400).json({ error: 'Ngày vào làm không hợp lệ' });
-    await put(`payEmployee:${String(req.params.code).slice(0, 40)}`, { startDate: b.data.startDate });
+    const realDate = (d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
+    const b = z.object({ startDate: z.string().regex(DATE).refine(realDate).nullable().optional(), userId: z.string().min(1).max(80).nullable().optional() }).safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Thông tin nhân viên không hợp lệ' });
+    if (b.data.userId && b.data.userId !== 'none' && !(await users.get(b.data.userId))) return res.status(400).json({ error: 'Không có tài khoản này' });
+    const patch = {};
+    if (b.data.startDate !== undefined) patch.startDate = b.data.startDate;
+    if (b.data.userId !== undefined) patch.userId = b.data.userId;
+    await put(`payEmployee:${String(req.params.code).slice(0, 40)}`, patch);
     res.json({ ok: true });
   }));
 

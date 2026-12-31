@@ -25,7 +25,7 @@ const Bar = ({ v }) => (
 
 const money = (n) => `${(n || 0).toLocaleString('vi-VN')}đ`;
 
-// Thưởng theo đánh giá: a share (default 20%) of the month's thưởng bán hàng, up to today for this month, paid per
+// Thưởng theo đánh giá: a share (default 10%) of the month's thưởng bán hàng, up to today for this month, paid per
 // point — points = the sum of the 5 category scores (5–25), X = pool / everyone's points, bonus = points × X
 // (PUT /admin/ratings/bonus saves the share).
 function BonusSplit({ month, bonus, onSaved, ask, locked }) {

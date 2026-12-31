@@ -28,17 +28,18 @@ export const RATING_SCALE = [
 // who rates and is rated: display name -> the account, matched by the account name without accents or spaces
 // ("my võ" -> myvo)
 export const RATING_STAFF = ['chi', 'hoa', 'hoanh', 'kiều', 'linh', 'luyến', 'my', 'my võ', 'phượng', 'quyên', 'quỳnh', 'thư', 'trang', 'tuyết', 'yến'];
-const key = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/\s+/g, '');
+export const nameKey = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/\s+/g, '');
 const MONTH = /^\d{4}-\d{2}$/;
 const round2 = (n) => Math.round(n * 100) / 100;
 const scoresInput = z.object(Object.fromEntries(RATING_CATEGORIES.map(({ key: k }) => [k, z.number().int().min(1).max(5)])));
 
-// Thưởng theo đánh giá: the pool is a share (percent, default 20%) of the month's thưởng bán hàng — every staff member's
+// Thưởng theo đánh giá: the pool is a share (percent, default 10%) of the month's thưởng bán hàng — every staff member's
 // sales bonus of that month, up to today for the current month — and it is paid per point: a person's points are the
 // sum of their 5 category scores (5 to 25), X = pool / everyone's points, bonus = points × X, rounded down to 1.000đ.
 // Someone nobody rated counts with the team's average points. The percent is saved per month (`ratingBonus:YYYY-MM`).
 const bonusInput = z.object({ month: z.string().regex(MONTH), percent: z.number().min(0).max(100) });
-export const DEFAULT_BONUS_PERCENT = 20;
+// 10% = the third of the 30% quỹ chung that Tính lương pays by points (see payroll routes)
+export const DEFAULT_BONUS_PERCENT = 10;
 const pointsOf = (s) => s.points ?? null;
 export function splitBonus(staff, pool) {
   const pts = staff.map(pointsOf);
@@ -79,14 +80,14 @@ export function scoreOf(got, shifts) {
   };
 }
 
-export default function ratingRoutes({ users, ratings, settings, sales }) {
-  const r = Router();
+// The month's lists, scores and bonus, shared by the routes below and by Tính lương (thưởng bình chọn).
+export function ratingService({ users, ratings, settings, sales }) {
 
   // the listed staff with their accounts: [{ id, name }] in the listed order, names capitalised ("My Võ")
   const staffList = async () => {
     const all = await users.find({ active: true });
-    const byKey = new Map(all.filter((u) => u.role !== 'admin').map((u) => [key(u.name), u]));
-    return RATING_STAFF.map((name) => ({ name, user: byKey.get(key(name)) }))
+    const byKey = new Map(all.filter((u) => u.role !== 'admin').map((u) => [nameKey(u.name), u]));
+    return RATING_STAFF.map((name) => ({ name, user: byKey.get(nameKey(name)) }))
       .filter((x) => x.user)
       .map(({ name, user }) => ({ id: user.id, name: name.replace(/(^|\s)\S/g, (c) => c.toUpperCase()) }));
   };
@@ -103,13 +104,14 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
     const shiftOf = new Map([...shift1.map((id) => [id, 1]), ...shift2.map((id) => [id, 2])]);
     return { shift1, shift2, shiftOf, fromMonth: cfg.key.slice(13), updatedAt: cfg.updatedAt || null };
   };
-  // the month's thưởng bán hàng from the 1st to `upTo`: each staff member's sales bonus at the current rates, added
-  // up — the same total as the admin's sales dashboard
+  // the month's thưởng bán hàng from the 1st to `upTo`: each listed staff member's sales bonus at the current rates,
+  // added up (accounts outside the list, e.g. a test account, do not count)
   const salesBonusOf = async (month, upTo) => {
     const [list, [rateDoc]] = await Promise.all([sales.find({ date: { $gte: `${month}-01`, $lte: upTo } }), settings.find({ key: 'salesBonus' })]);
     const rates = Object.fromEntries(KINDS.map(({ key: k }) => [k, Number.isInteger(rateDoc?.[k]) ? rateDoc[k] : DEFAULT_BONUS[k]]));
+    const ids = new Set((await staffList()).map((c) => c.id));
     const byUser = new Map();
-    for (const x of list) byUser.set(x.userId, [...(byUser.get(x.userId) || []), x]);
+    for (const x of list.filter((y) => ids.has(y.userId))) byUser.set(x.userId, [...(byUser.get(x.userId) || []), x]);
     const kindsOf = (l) => Object.fromEntries(KINDS.map(({ key: k }) => [k, round3(l.reduce((t, x) => t + (x[k]?.qty || 0), 0))]));
     return [...byUser.values()].reduce((t, l) => t + bonusOf(kindsOf(l), rates), 0);
   };
@@ -133,6 +135,50 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
   const allowEditOf = async () => (await setting('ratingPolicy'))?.allowEdit !== false;
   const submittedOf = (month, userId) => setting(`ratingSubmit:${month}:${userId}`);
   const once = (res) => res.status(409).json({ error: 'Bạn đã nộp bầu chọn tháng này, không sửa lại được' });
+
+  // the admin's view of a month, from what was nộp: per listed staff member (best first) the scores, per-shift
+  // averages and notes (newest first, without who wrote them), who has nộp (and changed since), and the bonus
+  const adminView = async (month) => {
+    const list = await staffList();
+    const ids = new Set(list.map((c) => c.id));
+    const raw = (await ratings.find({ month })).filter((x) => ids.has(x.raterId) && ids.has(x.targetId));
+    const all = raw.filter((x) => x.submitted).map((x) => ({ raterId: x.raterId, targetId: x.targetId, scores: x.submitted.scores, note: x.submitted.note, updatedAt: x.submitted.at }));
+    const subs = new Map((await settings.find({})).filter((x) => (x.key || '').startsWith(`ratingSubmit:${month}:`)).map((x) => [x.key.slice(21), x]));
+    const shifts = await shiftsFor(month, ids);
+    const staff = list.map((c) => ({
+      id: c.id, name: c.name, ...scoreOf(all.filter((x) => x.targetId === c.id), shifts),
+      notes: all.filter((x) => x.targetId === c.id && x.note).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((x) => ({ text: x.note, at: x.updatedAt })),
+      rated: raw.filter((x) => x.raterId === c.id).length,
+      submittedAt: subs.get(c.id)?.submittedAt || null,
+      changed: raw.some((x) => x.raterId === c.id && !sameRating(x, x.submitted)),
+      shift: shifts?.shiftOf.get(c.id) || null,
+    })).sort((a, b) => (b.overall ?? -1) - (a.overall ?? -1) || a.name.localeCompare(b.name, 'vi'));
+    const cfg = await setting(`ratingBonus:${month}`);
+    const percent = typeof cfg?.percent === 'number' ? cfg.percent : DEFAULT_BONUS_PERCENT;
+    const today = nowParts().date;
+    const upTo = month === today.slice(0, 7) ? today : `${month}-31`;
+    const salesBonus = await salesBonusOf(month, upTo);
+    const pool = Math.floor((salesBonus * percent) / 100);
+    return {
+      month, categories: RATING_CATEGORIES, scale: RATING_SCALE, staff, colleagues: list.length - 1, ratings: all.length,
+      shifts: shifts && { shift1: shifts.shift1, shift2: shifts.shift2, fromMonth: shifts.fromMonth, updatedAt: shifts.updatedAt },
+      bonus: {
+        salesBonus, percent, pool, upTo: month === today.slice(0, 7) ? today : null, updatedAt: cfg?.updatedAt || null,
+        ...splitBonus(staff, pool),
+      },
+    };
+  };
+
+  return { staffList, thisMonth, pub, shiftsFor, salesBonusOf, stampNow, setting, upsertSetting, lockOf, sameRating, monthOf, closed,
+    allowEditOf, submittedOf, once, adminView };
+}
+
+export default function ratingRoutes(deps) {
+  const { ratings } = deps;
+  const r = Router();
+  const {
+    staffList, thisMonth, pub, stampNow, upsertSetting, lockOf, sameRating, monthOf, closed, allowEditOf, submittedOf, once, adminView,
+  } = ratingService(deps);
 
   // GET /api/ratings/mine?month=YYYY-MM (default this month, no later) — the month's categories and scale, every
   // colleague with one's own rating of them (the draft, and whether it differs from what was nộp), and whether the
@@ -200,39 +246,6 @@ export default function ratingRoutes({ users, ratings, settings, sales }) {
     await upsertSetting(`ratingSubmit:${month}:${req.user.id}`, { submittedAt: stamp, count: mine.length });
     res.json({ ok: true, submittedAt: stamp });
   });
-
-  // the admin's view of a month, from what was nộp: per listed staff member (best first) the scores, per-shift
-  // averages and notes (newest first, without who wrote them), who has nộp (and changed since), and the bonus
-  const adminView = async (month) => {
-    const list = await staffList();
-    const ids = new Set(list.map((c) => c.id));
-    const raw = (await ratings.find({ month })).filter((x) => ids.has(x.raterId) && ids.has(x.targetId));
-    const all = raw.filter((x) => x.submitted).map((x) => ({ raterId: x.raterId, targetId: x.targetId, scores: x.submitted.scores, note: x.submitted.note, updatedAt: x.submitted.at }));
-    const subs = new Map((await settings.find({})).filter((x) => (x.key || '').startsWith(`ratingSubmit:${month}:`)).map((x) => [x.key.slice(21), x]));
-    const shifts = await shiftsFor(month, ids);
-    const staff = list.map((c) => ({
-      id: c.id, name: c.name, ...scoreOf(all.filter((x) => x.targetId === c.id), shifts),
-      notes: all.filter((x) => x.targetId === c.id && x.note).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((x) => ({ text: x.note, at: x.updatedAt })),
-      rated: raw.filter((x) => x.raterId === c.id).length,
-      submittedAt: subs.get(c.id)?.submittedAt || null,
-      changed: raw.some((x) => x.raterId === c.id && !sameRating(x, x.submitted)),
-      shift: shifts?.shiftOf.get(c.id) || null,
-    })).sort((a, b) => (b.overall ?? -1) - (a.overall ?? -1) || a.name.localeCompare(b.name, 'vi'));
-    const cfg = await setting(`ratingBonus:${month}`);
-    const percent = typeof cfg?.percent === 'number' ? cfg.percent : DEFAULT_BONUS_PERCENT;
-    const today = nowParts().date;
-    const upTo = month === today.slice(0, 7) ? today : `${month}-31`;
-    const salesBonus = await salesBonusOf(month, upTo);
-    const pool = Math.floor((salesBonus * percent) / 100);
-    return {
-      month, categories: RATING_CATEGORIES, scale: RATING_SCALE, staff, colleagues: list.length - 1, ratings: all.length,
-      shifts: shifts && { shift1: shifts.shift1, shift2: shifts.shift2, fromMonth: shifts.fromMonth, updatedAt: shifts.updatedAt },
-      bonus: {
-        salesBonus, percent, pool, upTo: month === today.slice(0, 7) ? today : null, updatedAt: cfg?.updatedAt || null,
-        ...splitBonus(staff, pool),
-      },
-    };
-  };
 
   // GET /api/admin/ratings?month=YYYY-MM (default this month) — admin only: the month's results; a chốt month shows
   // what was saved when it was chốt

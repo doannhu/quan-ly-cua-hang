@@ -212,7 +212,7 @@ function MissingDay({ d, noFile, onSet }) {
   );
 }
 
-function Employee({ e, month, range, alert, onChanged, fail }) {
+function Employee({ e, month, range, alert, accounts, onChanged, fail }) {
   const [open, setOpen] = useState(false);
   const [start, setStart] = useState(e.startDate || '');
   useEffect(() => setStart(e.startDate || ''), [e.startDate]);
@@ -227,9 +227,14 @@ function Employee({ e, month, range, alert, onChanged, fail }) {
   const restOff = async () => {
     try { await api.put('/admin/payroll/notes/off', { month, code: e.code, dates: blank }); await onChanged(); } catch (err) { fail(err); }
   };
-  const saveStart = async () => {
-    try { await api.put(`/admin/payroll/employees/${encodeURIComponent(e.code)}`, { startDate: start || null }); await onChanged(); } catch (err) { fail(err); }
+  const saveEmployee = async (body) => {
+    try { await api.put(`/admin/payroll/employees/${encodeURIComponent(e.code)}`, body); await onChanged(); } catch (err) { fail(err); }
   };
+  const saveStart = () => saveEmployee({ startDate: start || null });
+  const b = e.bonus;
+  // why someone gets no thưởng
+  const noBonus = !e.account ? 'chưa gắn tài khoản' : e.sharedAccount ? 'tài khoản này đã tính thưởng ở tên khác'
+    : 'không có trong danh sách bầu chọn hoặc không nộp báo cáo bán hàng tháng này';
   return (
     <>
       <button className="row rb-row pay-emp" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -237,6 +242,7 @@ function Employee({ e, month, range, alert, onChanged, fail }) {
           <b>{e.name}</b>
           <span className="muted small">
             {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
+            {t.bonus > 0 && ` · thưởng ${money(t.bonus)}`}
           </span>
           {t.pending > 0 && <span className="small d-warn">{t.pending} ngày chờ xác nhận</span>}
         </span>
@@ -252,12 +258,31 @@ function Employee({ e, month, range, alert, onChanged, fail }) {
               {start !== (e.startDate || '') && <button className="btn link" onClick={saveStart}>Lưu</button>}
             </span>
           </div>
+          <div className="rb-line">
+            <span>Tài khoản <span className="muted small">{e.linked === 'auto' ? '(tự khớp theo tên)' : ''}</span></span>
+            <select className="pay-account" aria-label="Tài khoản của nhân viên" value={e.linked === 'manual' ? (e.account?.id || 'none') : ''}
+              onChange={(ev) => saveEmployee({ userId: ev.target.value || null })}>
+              <option value="">{e.linked === 'auto' ? `${e.account.name} (tự khớp)` : 'Tự khớp theo tên (không thấy)'}</option>
+              {accounts.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              <option value="none">Không có tài khoản</option>
+            </select>
+          </div>
           <div className="rb-line"><span>Lương giờ</span><b>{money(e.rate)}</b></div>
           <div className="rb-line"><span>Lương giờ công ({hours(t.hours)})</span><b>{money(t.regularPay)}</b></div>
           {t.doublePay > 0 && <div className="rb-line muted small"><span>· trong đó ×2 ({hours(t.doubleHours)})</span><span>{money(t.doublePay)}</span></div>}
           {t.holidayPay > 0 && <div className="rb-line muted small"><span>· trong đó ngày lễ ({hours(t.holidayHours)})</span><span>{money(t.holidayPay)}</span></div>}
           {t.overtimePay > 0 && <div className="rb-line"><span>Tăng ca ({hours(t.overtimeHours)})</span><b>{money(t.overtimePay)}</b></div>}
           {t.allowance > 0 && <div className="rb-line"><span>Phụ cấp ({t.workDays} ngày)</span><b>{money(t.allowance)}</b></div>}
+          {b ? (
+            <>
+              <div className="rb-line"><span>Thưởng bán hàng cá nhân (70% của {money(b.salesBonus)})</span><b>{money(b.own)}</b></div>
+              <div className="rb-line"><span>Quỹ chung chia đều</span><b>{money(b.equal)}</b></div>
+              <div className="rb-line">
+                <span>Thưởng bình chọn <span className="muted small">({b.estimated ? `chưa ai chấm, tính ${b.usedPoints}` : b.points} điểm)</span></span>
+                <b>{money(b.rating)}</b>
+              </div>
+            </>
+          ) : <div className="rb-line muted small"><span>Thưởng</span><span>Không có · {noBonus}</span></div>}
           {t.insurance > 0 && <div className="rb-line"><span>Bảo hiểm</span><b>−{money(t.insurance)}</b></div>}
           <div className="rb-line rb-strong"><span>Thực nhận</span><b>{money(t.net)}</b></div>
           {blank.length > 0 && (
@@ -306,6 +331,50 @@ function Employee({ e, month, range, alert, onChanged, fail }) {
           </p>
         </div>
       )}
+    </>
+  );
+}
+
+// Thưởng of the month: 70% of each person's thưởng bán hàng is theirs, 30% goes into the quỹ chung — 2/3 shared
+// equally, 1/3 by bầu chọn points (computed by the server, GET /admin/payroll -> bonus)
+function BonusFund({ bonus }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <h3 className="group-title">Thưởng tháng</h3>
+      <div className="group">
+        <button className="row rate-shift-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="rb-name">
+            <b>Quỹ chung {money(bonus.fund)}</b>
+            <span className="muted small">
+              {bonus.people.length} người nộp báo cáo bán hàng · chia đều {money(bonus.equalEach)}/người · bình chọn {money(bonus.perPoint)}/điểm
+            </span>
+            {bonus.unpaid.length > 0 && <span className="small d-warn">Chưa gắn vào bảng lương: {bonus.unpaid.map((p) => p.name).join(', ')}</span>}
+          </span>
+          <Chevron open={open} />
+        </button>
+        {open && (
+          <div className="saved-day-body pay-set">
+            <div className="rb-line"><span>Tổng thưởng bán hàng{bonus.upTo ? ` (đến ${dm(bonus.upTo)})` : ''}</span><b>{money(bonus.salesTotal)}</b></div>
+            <div className="rb-line"><span>Mỗi người giữ 70% thưởng của mình</span><b>{money(bonus.salesTotal - bonus.fund)}</b></div>
+            <div className="rb-line rb-strong"><span>Quỹ chung (30%)</span><b>{money(bonus.fund)}</b></div>
+            <div className="rb-line"><span>· 2/3 chia đều cho {bonus.people.length} người</span><b>{money(bonus.equalPool)}</b></div>
+            <div className="rb-line"><span>· 1/3 chia theo điểm bình chọn</span><b>{money(bonus.ratingPool)}</b></div>
+            {bonus.people.map((p) => (
+              <div key={p.id} className="rb-line small">
+                <span>{p.name} <span className="muted">· {money(p.own)} + {money(p.equal)} + {money(p.rating)}</span></span>
+                <b>{money(p.total)}</b>
+              </div>
+            ))}
+            <p className="muted small rb-hint">
+              Chỉ nhân viên trong danh sách bầu chọn có nộp báo cáo bán hàng tháng này mới được thưởng. Chia đều và theo điểm
+              làm tròn xuống 1.000đ; người chưa ai chấm tính bằng điểm trung bình cả nhóm.
+              {bonus.upTo ? ' Tháng đang chạy nên thưởng còn tăng theo số hàng bán.' : ''}
+              {bonus.ratingLocked ? ' Điểm bình chọn lấy theo lúc chốt.' : ''}
+            </p>
+          </div>
+        )}
+      </div>
     </>
   );
 }
@@ -410,6 +479,7 @@ export default function Payroll({ onBack }) {
             file thì lấy file tải sau có giờ chấm; tải lại file cùng tên sẽ thay file cũ.
           </p>
           <Settings settings={data.settings} month={month} onSaved={() => load()} fail={fail} />
+          {data.bonus && data.employees.length > 0 && <BonusFund bonus={data.bonus} />}
           {data.employees.length > 0 && (
             <>
               <h3 className="group-title">Lương {monthLabel(month).toLowerCase()} · {data.employees.length} nhân viên</h3>
@@ -423,7 +493,7 @@ export default function Payroll({ onBack }) {
                   </span>
                   <b className="rb-total">{money(total)}</b>
                 </div>
-                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} alert={data.alert} onChanged={() => load()} fail={fail} />)}
+                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} accounts={data.accounts || []} alert={data.alert} onChanged={() => load()} fail={fail} />)}
               </div>
             </>
           )}
