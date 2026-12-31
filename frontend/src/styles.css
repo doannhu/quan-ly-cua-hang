@@ -885,3 +885,11 @@ button.sale-kind { width: 100%; text-align: left; }
 .pay-account { max-width: 55%; font-size: 15px; padding: 4px 6px; border-radius: 8px; background: var(--fill); color: var(--text); border: 0; }
 .pay-probation { margin-left: 8px; background: rgba(255, 149, 0, 0.16); color: #c93400; font-size: 12px; vertical-align: middle; }
 .pay-noins { margin-left: 8px; font-size: 12px; vertical-align: middle; }
+.pay-role { display: flex; flex-direction: column; gap: 6px; padding: 4px 0; font-size: 15px; }
+.pay-role-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pay-role-title { flex: 1 1 140px; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 0; background: var(--fill); color: var(--text); font-size: 15px; }
+.pay-role .rb-pct input.pay-money { width: 110px; font-size: 15px; padding: 6px 10px; }
+.pay-role-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pay-role-add { font-size: 15px; white-space: nowrap; }
+.pay-role-del { font-size: 22px; line-height: 1; padding: 0 4px; }
+.pay-role-save { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }

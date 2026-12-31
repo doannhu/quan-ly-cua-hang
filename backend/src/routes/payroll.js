@@ -17,7 +17,8 @@ const h = (fn) => (req, res, next) => fn(req, res).catch(next);
 //   payTimesheet:YYYY-MM        { fileName, uploadedAt, uploadedBy, rows } — the month's attendance rows
 //   payNotes:YYYY-MM            { notes: { [code]: { [date]: { leave, leaveReviewed, overtime, reviewed, absent, workMinutes } } } }
 //   payEmployee:<code>          { startDate, userId, official, insurance } — for thâm niên; official: false = thử việc;
-//                               insurance: false = không trừ BHXH; the account (userId, 'none' = no account) when the
+//                               insurance: false = không trừ BHXH; roles = phụ cấp chức danh [{ title, amount }]
+//                               (each extra job and its amount per month); the account (userId, 'none' = no account) when the
 //                               name in the timesheet does not match one by itself
 //
 // Thưởng (from the month's sales reports, at the current thưởng bán hàng rates): only staff in the bầu chọn list who
@@ -114,6 +115,9 @@ export default function payrollRoutes(deps) {
     const starts = new Map(empDocs.map((x) => [x.key.slice(12), x.startDate || null]));
     const probation = new Set(empDocs.filter((x) => x.official === false).map((x) => x.key.slice(12)));
     const noInsurance = new Set(empDocs.filter((x) => x.insurance === false).map((x) => x.key.slice(12)));
+    // phụ cấp chức danh (a doc saved with one role has roleTitle / roleAllowance)
+    const rolesOf = (x) => (Array.isArray(x.roles) ? x.roles : x.roleAllowance ? [{ title: x.roleTitle || '', amount: x.roleAllowance }] : []);
+    const roles = new Map(empDocs.map((x) => [x.key.slice(12), rolesOf(x)]));
     const links = new Map(empDocs.filter((x) => x.userId).map((x) => [x.key.slice(12), x.userId]));
     const [accountList, bonus] = await Promise.all([users.find({ active: true }), bonusOfMonth(month)]);
     const accounts = accountList.filter((u) => u.role !== 'admin').map((u) => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
@@ -147,7 +151,7 @@ export default function payrollRoutes(deps) {
     }
     const paidIds = new Set();
     const employees = [...byCode].map(([code, list]) => computeEmployee(
-      { code, name: list.find((x) => x.name)?.name || code, startDate: starts.get(code), probation: probation.has(code), noInsurance: noInsurance.has(code) },
+      { code, name: list.find((x) => x.name)?.name || code, startDate: starts.get(code), probation: probation.has(code), noInsurance: noInsurance.has(code), roles: roles.get(code) || [] },
       list, notes[code] || {}, s, month, allDates,
     )).sort((a, b) => a.name.localeCompare(b.name, 'vi')).map((e) => {
       const { account, linked } = accountOf(e.code, e.name);
@@ -240,10 +244,12 @@ export default function payrollRoutes(deps) {
   // An employee's ngày vào làm (thâm niên), account (for thưởng) and/or chính thức / thử việc:
   //   { startDate?: YYYY-MM-DD | null, userId?: <account id> | 'none' (no account) | null (match by name again),
   //     official?: boolean (false = thử việc, paid probationPct of the base rate),
-  //     insurance?: boolean (false = không trừ BHXH) }
+  //     insurance?: boolean (false = không trừ BHXH),
+  //     roles?: [{ title, amount }] (phụ cấp chức danh: each extra job and đ per month; [] = none) }
   r.put('/admin/payroll/employees/:code', adm, h(async (req, res) => {
     const realDate = (d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
-    const b = z.object({ startDate: z.string().regex(DATE).refine(realDate).nullable().optional(), userId: z.string().min(1).max(80).nullable().optional(), official: z.boolean().optional(), insurance: z.boolean().optional() }).strict().safeParse(req.body);
+    const b = z.object({ startDate: z.string().regex(DATE).refine(realDate).nullable().optional(), userId: z.string().min(1).max(80).nullable().optional(), official: z.boolean().optional(), insurance: z.boolean().optional(),
+      roles: z.array(z.object({ title: z.string().trim().min(1).max(100), amount: money.min(1) })).max(10).optional() }).strict().safeParse(req.body);
     if (!b.success) return res.status(400).json({ error: 'Thông tin nhân viên không hợp lệ' });
     if (b.data.userId && b.data.userId !== 'none' && !(await users.get(b.data.userId))) return res.status(400).json({ error: 'Không có tài khoản này' });
     const patch = {};
@@ -251,6 +257,7 @@ export default function payrollRoutes(deps) {
     if (b.data.userId !== undefined) patch.userId = b.data.userId;
     if (b.data.official !== undefined) patch.official = b.data.official;
     if (b.data.insurance !== undefined) patch.insurance = b.data.insurance;
+    if (b.data.roles) { patch.roles = b.data.roles; patch.roleTitle = null; patch.roleAllowance = null; }
     await put(`payEmployee:${String(req.params.code).slice(0, 40)}`, patch);
     res.json({ ok: true });
   }));

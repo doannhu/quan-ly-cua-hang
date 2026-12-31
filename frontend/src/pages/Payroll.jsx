@@ -235,6 +235,17 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
   const [busy, setBusy] = useState(false);
   const setOfficial = async (on) => { setBusy(true); await saveEmployee({ official: on }); setBusy(false); };
   const setInsurance = async (on) => { setBusy(true); await saveEmployee({ insurance: on }); setBusy(false); };
+  // phụ cấp chức danh: each extra job and its amount per month; + adds a row, × removes one, Lưu saves the list
+  const toRows = (list) => list.map((x) => ({ title: x.title, amount: String(x.amount) }));
+  const [roles, setRoles] = useState(() => toRows(e.roles));
+  const savedRoles = JSON.stringify(e.roles);
+  useEffect(() => setRoles(toRows(e.roles)), [savedRoles]);
+  const filled = roles.filter((x) => x.title.trim() || Number(x.amount || 0) > 0);
+  const nextRoles = filled.map((x) => ({ title: x.title.trim(), amount: Number(x.amount || 0) }));
+  const rolesValid = nextRoles.every((x) => x.title && x.amount > 0);
+  const rolesChanged = JSON.stringify(nextRoles) !== savedRoles;
+  const setRole = (i, patch) => setRoles(roles.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const saveRoles = () => saveEmployee({ roles: nextRoles });
   const b = e.bonus;
   // why someone gets no thưởng
   const noBonus = !e.account ? 'chưa gắn tài khoản' : e.sharedAccount ? 'tài khoản này đã tính thưởng ở tên khác'
@@ -243,7 +254,7 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
     <>
       <button className="row rb-row pay-emp" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="rb-name">
-          <b>{e.name}{e.probation && <em className="pay-tag pay-probation">Thử việc</em>}{!e.paysInsurance && <em className="pay-tag pay-noins">Không BHXH</em>}</b>
+          <b>{e.name}{e.probation && <em className="pay-tag pay-probation">Thử việc</em>}{!e.paysInsurance && <em className="pay-tag pay-noins">Không BHXH</em>}{e.roles.map((x, i) => <em key={i} className="pay-tag pay-noins">{x.title}</em>)}</b>
           <span className="muted small">
             {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
             {t.bonus > 0 && ` · thưởng ${money(t.bonus)}`}
@@ -285,12 +296,41 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
               <span />
             </button>
           </div>
+          <div className="pay-role">
+            <span className="pay-role-head">
+              <span>Phụ cấp chức danh <span className="muted small">(việc nhận thêm, mỗi tháng)</span></span>
+              <button className="btn link pay-role-add" disabled={roles.length >= 10} onClick={() => setRoles([...roles, { title: '', amount: '' }])}
+                aria-label="Thêm chức danh">+ Thêm</button>
+            </span>
+            {roles.map((x, i) => (
+              <span key={i} className="pay-role-edit">
+                <input className="pay-role-title" placeholder="Việc nhận thêm, ví dụ: Thủ quỹ" maxLength={100} value={x.title}
+                  onChange={(ev) => setRole(i, { title: ev.target.value })} aria-label={`Chức danh ${i + 1}`} />
+                <span className="rb-pct">
+                  <input className="pay-money" inputMode="numeric" placeholder="0" value={x.amount ? Number(x.amount).toLocaleString('vi-VN') : ''}
+                    onChange={(ev) => setRole(i, { amount: digits(ev.target.value) })} aria-label={`Số tiền chức danh ${i + 1}`} />
+                  <span className="muted small pay-unit">đ</span>
+                </span>
+                <button className="btn link danger-text pay-role-del" onClick={() => setRoles(roles.filter((_, j) => j !== i))} aria-label={`Xoá chức danh ${i + 1}`}>×</button>
+              </span>
+            ))}
+            {!roles.length && <span className="muted small">Chưa có. Bấm + Thêm để thêm việc nhận thêm và số tiền.</span>}
+            {rolesChanged && (
+              <span className="pay-role-save">
+                {!rolesValid && <span className="small d-warn">Mỗi chức danh cần tên việc và số tiền</span>}
+                <button className="btn confirm" disabled={!rolesValid} onClick={saveRoles}>Lưu</button>
+              </span>
+            )}
+          </div>
           <div className="rb-line"><span>Lương giờ{e.probation ? ` (thử việc ${probationPct}%)` : ''}</span><b>{money(e.rate)}</b></div>
           <div className="rb-line"><span>Lương giờ công ({hours(t.hours)})</span><b>{money(t.regularPay)}</b></div>
           {t.doublePay > 0 && <div className="rb-line muted small"><span>· trong đó ×2 ({hours(t.doubleHours)})</span><span>{money(t.doublePay)}</span></div>}
           {t.holidayPay > 0 && <div className="rb-line muted small"><span>· trong đó ngày lễ ({hours(t.holidayHours)})</span><span>{money(t.holidayPay)}</span></div>}
           {t.overtimePay > 0 && <div className="rb-line"><span>Tăng ca ({hours(t.overtimeHours)})</span><b>{money(t.overtimePay)}</b></div>}
           {t.allowance > 0 && <div className="rb-line"><span>Phụ cấp ({t.workDays} ngày)</span><b>{money(t.allowance)}</b></div>}
+          {t.roleAllowance > 0 && e.roles.map((x, i) => (
+            <div key={i} className="rb-line"><span>Phụ cấp chức danh ({x.title})</span><b>{money(x.amount)}</b></div>
+          ))}
           {b ? (
             <>
               <div className="rb-line"><span>Thưởng bán hàng cá nhân (70% của {money(b.salesBonus)})</span><b>{money(b.own)}</b></div>

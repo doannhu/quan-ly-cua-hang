@@ -210,11 +210,15 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
   const regularPay = sum((d) => d.pay);
   const overtimePay = sum((d) => d.otPay);
   const allowance = workDays * s.allowancePerDay;
-  const gross = regularPay + overtimePay + allowance;
+  // phụ cấp chức danh: fixed amounts per month for the extra jobs the admin gave the employee, paid when they worked
+  const roles = emp.roles || [];
+  const roleAllowance = workDays > 0 ? roles.reduce((t, x) => t + x.amount, 0) : 0;
+  const gross = regularPay + overtimePay + allowance + roleAllowance;
   // BHXH: deducted when the employee pays it (emp.noInsurance = the admin switched it off) and worked that month
   const insurance = workDays > 0 && !emp.noInsurance ? s.insurance : 0;
   return {
-    code: emp.code, name: emp.name, startDate: emp.startDate || null, probation, paysInsurance: !emp.noInsurance, years, rate: Math.round(rate),
+    code: emp.code, name: emp.name, startDate: emp.startDate || null, probation, paysInsurance: !emp.noInsurance,
+    roles, years, rate: Math.round(rate),
     days,
     totals: {
       workDays,
@@ -222,7 +226,7 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
       doubleHours: sum((d) => (d.double ? d.minutes : 0)) / 60,
       holidayHours: sum((d) => (d.holiday ? d.minutes : 0)) / 60,
       overtimeHours: sum((d) => d.otMinutes) / 60,
-      regularPay, overtimePay, allowance, gross,
+      regularPay, overtimePay, allowance, roleAllowance, gross,
       doublePay: sum((d) => (d.double ? d.pay : 0)),
       holidayPay: sum((d) => (d.holiday ? d.pay : 0)),
       insurance,
