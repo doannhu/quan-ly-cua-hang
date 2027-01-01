@@ -61,6 +61,15 @@ export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck
           <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
         </button>
 
+        <button className="menu-btn" onClick={onOpenPayroll} style={{ marginTop: 12 }}>
+          <span className="menu-icon" style={{ background: '#34c759' }}><WalletIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Lương của tôi</b>
+            <span className="muted small">Xem lương, giờ làm và thưởng theo tháng</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
+
         <button className="menu-btn" onClick={onOpenMine} style={{ marginTop: 12 }}>
           <span className="menu-icon" style={{ background: '#34c759' }}><HistoryIcon size={22} /></span>
           <span className="menu-text">

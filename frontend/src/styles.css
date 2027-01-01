@@ -893,3 +893,6 @@ button.sale-kind { width: 100%; text-align: left; }
 .pay-role-add { font-size: 15px; white-space: nowrap; }
 .pay-role-del { font-size: 22px; line-height: 1; padding: 0 4px; }
 .pay-role-save { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.my-pay-head { display: flex; flex-direction: column; gap: 4px; }
+.my-pay-net { font-size: 34px; font-variant-numeric: tabular-nums; }
+.my-pay-days { margin: 0 16px; }

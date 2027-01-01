@@ -15,7 +15,8 @@ const h = (fn) => (req, res, next) => fn(req, res).catch(next);
 // Tính lương (admin). Everything is kept in the settings collection:
 //   paySettings                 rates and shift times (DEFAULT_SETTINGS)
 //   payTimesheet:YYYY-MM        { fileName, uploadedAt, uploadedBy, rows } — the month's attendance rows
-//   payNotes:YYYY-MM            { notes: { [code]: { [date]: { leave, leaveReviewed, overtime, reviewed, absent, workMinutes } } } }
+//   payNotes:YYYY-MM            { notes: { [code]: { [date]: { leave, leaveReviewed, overtime, reviewed, otMinutes, absent, workMinutes } } } }
+//   payPublish:YYYY-MM          { published, at, by } — the admin công bố the month: only then staff see their pay
 //   payEmployee:<code>          { startDate, userId, official, insurance } — for thâm niên; official: false = thử việc;
 //                               insurance: false = không trừ BHXH; roles = phụ cấp chức danh [{ title, amount }]
 //                               (each extra job and its amount per month); the account (userId, 'none' = no account) when the
@@ -101,15 +102,17 @@ export default function payrollRoutes(deps) {
     };
   };
 
+  // the months the admin has công bố to the staff
+  const publishedMonths = async () => new Set((await settings.find({}))
+    .filter((x) => /^payPublish:\d{4}-\d{2}$/.test(x.key || '') && x.published).map((x) => x.key.slice(11)));
+
   const months = async () => (await settings.find({}))
     .map((x) => /^payTimesheet:(\d{4}-\d{2})$/.exec(x.key || '')?.[1]).filter(Boolean).sort().reverse();
 
-  // GET /admin/payroll?month=YYYY-MM (default: the latest uploaded month) -> the month's pay per employee
-  r.get('/admin/payroll', adm, h(async (req, res) => {
-    const all = await months();
-    const month = MONTH.test(req.query.month || '') ? req.query.month : all[0] || null;
+  // one month's pay of every employee, with the thưởng and each one's account — for the admin page and for each
+  // staff member's own page
+  const monthView = async (month) => {
     const s = await loadSettings();
-    if (!month) return res.json({ months: all, month: null, settings: s, file: null, employees: [] });
     const [sheet, notesDoc, docs] = await Promise.all([get(`payTimesheet:${month}`), get(`payNotes:${month}`), settings.find({})]);
     const empDocs = docs.filter((x) => (x.key || '').startsWith('payEmployee:'));
     const starts = new Map(empDocs.map((x) => [x.key.slice(12), x.startDate || null]));
@@ -163,6 +166,15 @@ export default function payrollRoutes(deps) {
       return { ...e, account, linked, sharedAccount: taken, bonus: b, totals: { ...e.totals, bonus: bonusTotal, net: e.totals.net + bonusTotal } };
     });
     bonus.unpaid = bonus.people.filter((p) => !paidIds.has(p.id)).map((p) => ({ id: p.id, name: p.name, total: p.total }));
+    return { s, files, rows, dates, employees, bonus, accounts };
+  };
+
+  // GET /admin/payroll?month=YYYY-MM (default: the latest uploaded month) -> the month's pay per employee
+  r.get('/admin/payroll', adm, h(async (req, res) => {
+    const all = await months();
+    const month = MONTH.test(req.query.month || '') ? req.query.month : all[0] || null;
+    if (!month) return res.json({ months: all, month: null, settings: await loadSettings(), file: null, employees: [] });
+    const { s, files, rows, dates, employees, bonus, accounts } = await monthView(month);
     res.json({
       months: all, month, settings: s, alert: ALERT,
       files: files.map(({ rows: list, ...f }) => {
@@ -171,6 +183,46 @@ export default function payrollRoutes(deps) {
       }),
       range: rows.length ? { from: dates[0], to: dates.at(-1), lastDay: lastDay(month) } : null,
       employees, bonus, accounts,
+      publish: (await get(`payPublish:${month}`)) || { published: false },
+    });
+  }));
+
+  // PUT /admin/payroll/publish { month, published } — công bố a month to the staff (or take it back)
+  r.put('/admin/payroll/publish', adm, h(async (req, res) => {
+    const b = z.object({ month: z.string().regex(MONTH), published: z.boolean() }).strict().safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
+    if (!(await months()).includes(b.data.month)) return res.status(404).json({ error: 'Tháng này chưa có bảng chấm công' });
+    await put(`payPublish:${b.data.month}`, { published: b.data.published, at: new Date().toISOString(), by: req.user.name });
+    res.json({ ok: true, published: b.data.published });
+  }));
+
+  // GET /payroll/mine?month=YYYY-MM (default: the latest công bố month) — a staff member's own pay only, and only of
+  // months the admin has công bố: the timesheet name linked to their account (see accountOf), its days, totals and
+  // thưởng. Nothing about anyone else.
+  r.get('/payroll/mine', requireAuth, h(async (req, res) => {
+    const shown = await publishedMonths();
+    const all = (await months()).filter((m) => shown.has(m));
+    const month = MONTH.test(req.query.month || '') && all.includes(req.query.month) ? req.query.month : all[0] || null;
+    if (!month) return res.json({ months: all, month: null, me: null });
+    const { s, employees, bonus } = await monthView(month);
+    const e = employees.find((x) => x.account?.id === req.user.id && !x.sharedAccount);
+    if (!e) return res.json({ months: all, month, me: null });
+    const day = (d) => ({
+      date: d.date, shift: d.shift, in: d.in, out: d.out, from: d.from || null, to: d.to || null, missing: d.missing || null,
+      minutes: d.minutes, pay: d.pay, otMinutes: d.otMinutes, otPay: d.otPay, holiday: !!d.holiday, double: !!d.double,
+      dayStatus: d.dayStatus || null,
+      // waiting for the admin (no / missing punch, xin phép or tăng ca not decided yet)
+      pending: d.dayStatus === 'pending' || (d.leaveAlert && d.leaveStatus === 'pending') || (d.overtimeAlert && d.overtimeStatus === 'pending'),
+    });
+    const b = e.bonus;
+    res.json({
+      months: all, month, upTo: bonus.upTo,
+      shifts: s.shifts, overtimePct: s.overtimePct, holidayMultiplier: s.holidayMultiplier, doubleFromDay: s.doubleFromDay,
+      me: {
+        name: e.name, rate: e.rate, years: e.years, probation: e.probation, paysInsurance: e.paysInsurance, roles: e.roles,
+        totals: e.totals, days: e.days.map(day),
+        bonus: b && { salesBonus: b.salesBonus, own: b.own, equal: b.equal, rating: b.rating, total: b.total },
+      },
     });
   }));
 
@@ -264,10 +316,12 @@ export default function payrollRoutes(deps) {
 
   // The admin's decision on one day: { month, code, date, kind, value }
   //   kind 'leave' | 'overtime': value true = xin phép / tăng ca, false = không, null = chưa xem
+  //   kind 'overtime' with minutes (1–1440) = tăng ca, paying only that many minutes (the hours the admin allows)
   //   kind 'day' (a day with a punch missing or none): value 'off' = nghỉ, minutes (1–1440) = đi làm that long,
   //   null = chưa xem
   const noteInput = z.discriminatedUnion('kind', [
-    z.object({ kind: z.enum(['leave', 'overtime']), value: z.boolean().nullable() }),
+    z.object({ kind: z.literal('leave'), value: z.boolean().nullable() }),
+    z.object({ kind: z.literal('overtime'), value: z.union([z.boolean(), z.number().int().min(1).max(1440), z.null()]) }),
     z.object({ kind: z.literal('day'), value: z.union([z.literal('off'), z.number().int().min(1).max(1440), z.null()]) }),
   ]);
   const setDay = (day, kind, value) => {
@@ -277,8 +331,9 @@ export default function payrollRoutes(deps) {
       if (typeof value === 'number') day.workMinutes = value; else delete day.workMinutes;
     } else {
       const [yes, no] = kind === 'leave' ? ['leave', 'leaveReviewed'] : ['overtime', 'reviewed'];
-      day[yes] = value === true;
+      day[yes] = value === true || typeof value === 'number';
       day[no] = value === false;
+      if (kind === 'overtime') { if (typeof value === 'number') day.otMinutes = value; else delete day.otMinutes; }
     }
   };
   r.put('/admin/payroll/notes', adm, h(async (req, res) => {

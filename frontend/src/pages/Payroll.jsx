@@ -179,6 +179,26 @@ function HalfDay({ d, onSet }) {
   );
 }
 
+// Tăng ca allowed: the admin can pay fewer (or more) hours than the time after the shift.
+function OvertimeHours({ d, onSet }) {
+  const [val, setVal] = useState(hoursText(d.otMinutes));
+  useEffect(() => setVal(hoursText(d.otMinutes)), [d.otMinutes]);
+  const mins = parseHours(val);
+  return (
+    <div className="pay-ask pay-hours">
+      <span className="small">
+        Số giờ tăng ca cho phép{d.otManual ? ` (thực tế ${hoursText(d.otActual)} giờ)` : ''}
+      </span>
+      <span className="pay-hours-edit">
+        <input className="pay-time" inputMode="decimal" value={val} onChange={(ev) => setVal(ev.target.value.slice(0, 5))} aria-label="Số giờ tăng ca cho phép" />
+        <span className="small">giờ</span>
+        {d.otManual && <button className="btn link" onClick={() => onSet(true)}>Tính đủ</button>}
+        {mins && mins !== d.otMinutes && <button className="btn confirm" onClick={() => onSet(mins)}>Xác nhận</button>}
+      </span>
+    </div>
+  );
+}
+
 // A day with no punch at all: nghỉ, or quên chấm công — then the admin types the hours worked. A day the uploaded
 // files do not reach yet (noFile, e.g. 31/12 when the file stops at 30/12) opens straight on the hours box.
 function MissingDay({ d, noFile, onSet }) {
@@ -379,6 +399,7 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
                     <Decide label="Tăng ca" status={d.overtimeStatus} onSet={(v) => note(d.date, 'overtime', v)} />
                   </div>
                 )}
+                {d.overtimeAlert && d.overtimeStatus === 'yes' && <OvertimeHours d={d} onSet={(v) => note(d.date, 'overtime', v)} />}
               </div>
             ))}
           </div>
@@ -386,7 +407,7 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
             Ngày không chấm công: chọn Nghỉ, hoặc Đi làm rồi nhập số giờ (ví dụ 8, 7,5 hay 7:30). Ngày chưa có trong file
             chấm công: nhập số giờ rồi Xác nhận, hoặc chọn Nghỉ. Ngày chỉ có giờ vào hoặc
             giờ ra: xác nhận số giờ làm (đã gợi ý theo giờ chấm và ca). Hỏi xin phép
-            khi muộn + sớm quá {alert} phút, hỏi tăng ca khi ở lại sau ca quá {alert} phút.
+            khi muộn + sớm quá {alert} phút, hỏi tăng ca khi ở lại sau ca quá {alert} phút; chọn Tăng ca rồi sửa được số giờ cho phép.
           </p>
         </div>
       )}
@@ -486,6 +507,25 @@ export default function Payroll({ onBack }) {
     }],
   });
 
+  // công bố: staff see their pay of the month only once it is published
+  const published = !!data?.publish?.published;
+  const setPublished = async (on) => {
+    try { await api.put('/admin/payroll/publish', { month, published: on }); await load(month); } catch (e) { fail(e); }
+  };
+  const togglePublish = () => {
+    if (published) {
+      ask({
+        title: 'Ẩn lương tháng này?', message: 'Nhân viên sẽ không xem được lương tháng này nữa cho đến khi công bố lại.',
+        actions: [{ label: 'Huỷ' }, { label: 'Ẩn', style: 'danger', onClick: () => setPublished(false) }],
+      });
+    } else {
+      ask({
+        title: `Công bố lương ${monthLabel(month).toLowerCase()}?`,
+        message: `Mỗi nhân viên sẽ xem được lương, giờ làm và thưởng của mình.${pending > 0 ? ` Còn ${pending} ngày chờ xác nhận, lương có thể còn thay đổi.` : ''}`,
+        actions: [{ label: 'Huỷ' }, { label: 'Công bố', style: 'bold', onClick: () => setPublished(true) }],
+      });
+    }
+  };
   const months = data?.months || [];
   const at = months.indexOf(month);
   const total = (data?.employees || []).reduce((s, e) => s + e.totals.net, 0);
@@ -507,6 +547,22 @@ export default function Payroll({ onBack }) {
               <button className="btn link month-step" aria-label="Tháng trước" disabled={at < 0 || at >= months.length - 1} onClick={() => load(months[at + 1])}>‹</button>
               <b className="month-label">{monthLabel(month)}</b>
               <button className="btn link month-step" aria-label="Tháng sau" disabled={at <= 0} onClick={() => load(months[at - 1])}>›</button>
+            </div>
+          )}
+          {month && (
+            <div className="group pad rate-lock">
+              <span className="rb-name">
+                <b>Công bố cho nhân viên</b>
+                <span className="muted small">
+                  {published
+                    ? `Đã công bố${data.publish.at ? ` ${stamp(data.publish.at)}` : ''}: nhân viên xem được lương tháng này. Sửa gì cũng cập nhật ngay cho nhân viên.`
+                    : 'Chưa công bố: nhân viên chưa xem được lương tháng này.'}
+                </span>
+              </span>
+              <button type="button" role="switch" aria-checked={published} aria-label="Công bố cho nhân viên"
+                className={`switch${published ? ' on' : ''}`} onClick={togglePublish}>
+                <span />
+              </button>
             </div>
           )}
           <h3 className="group-title">Bảng chấm công{data.files?.length ? ` · ${data.files.length} file` : ''}</h3>

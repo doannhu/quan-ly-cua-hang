@@ -109,7 +109,8 @@ export function yearsWorked(startDate, on) {
 // One employee's pay for a month.
 //   rows: their timesheet rows of the month; notes: { [date]: { leave, leaveReviewed, overtime, reviewed } } —
 //   leave (xin phép): late arrival / early leave / a missing punch counted as the full shift; overtime (tăng ca): time
-//   after the end of the shift is paid as overtime. leaveReviewed / reviewed: the admin said no.
+//   after the end of the shift is paid as overtime — all of it, or otMinutes if the admin typed the hours allowed.
+//   leaveReviewed / reviewed: the admin said no.
 // `dates`: every date of the timesheet; a date with no row for this employee counts as a day without punches.
 // A day with no punch at all waits for the admin: nghỉ (note.absent) or đi làm with the hours they type
 // (note.workMinutes). A day with only the check-in or only the check-out was worked: the admin confirms the hours
@@ -181,7 +182,12 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
       day.extraMinutes = outAt - end;
       day.overtimeAlert = day.extraMinutes > ALERT;
       day.overtimeStatus = note.overtime ? 'yes' : note.reviewed ? 'no' : 'pending';
-      if (note.overtime) day.otMinutes = Math.max(0, floor5(outAt) - end);
+      // tăng ca: the time after the shift (rounded down to 5′), or the hours the admin allowed
+      day.otActual = Math.max(0, floor5(outAt) - end);
+      if (note.overtime) {
+        day.otManual = Number.isInteger(note.otMinutes);
+        day.otMinutes = day.otManual ? note.otMinutes : day.otActual;
+      }
     } else {
       to = note.leave || fullToEnd ? end : floor5(outAt);
     }
