@@ -106,6 +106,10 @@ export function yearsWorked(startDate, on) {
   return Math.max(0, y);
 }
 
+// a day still waiting for the admin: no / missing punch, late / early, tăng ca or trái ca not decided yet
+export const isPending = (d) => d.dayStatus === 'pending' || (d.leaveAlert && d.leaveStatus === 'pending')
+  || (d.overtimeAlert && d.overtimeStatus === 'pending') || d.swapStatus === 'pending';
+
 // One employee's pay for a month.
 //   rows: their timesheet rows of the month; notes: { [date]: { leave, leaveReviewed, overtime, reviewed } } —
 //   leave (xin phép): late arrival / early leave / a missing punch counted as the full shift; overtime (tăng ca): time
@@ -116,7 +120,12 @@ export function yearsWorked(startDate, on) {
 // (note.workMinutes). A day with only the check-in or only the check-out was worked: the admin confirms the hours
 // (suggested: from the punch to the shift end, or from the shift start to the punch). Older notes: xin phép on such a
 // day = the whole shift, "không" = nghỉ (no-punch days only).
-export function computeEmployee(emp, rows, notes, s, month, dates = []) {
+// `requests`: what the employee registered in Lịch tăng ca / trái ca, { [date]: { overtime, swap, note, at } } (minutes).
+//   Tăng ca registered: the admin reviews it like time after the shift; when approved without typing the hours, it pays
+//   the registered hours, capped by the time after the shift if the check-out is there. Trái ca (đổi sang ca khác)
+//   registered: the admin approves it (the registered hours, or the hours typed: swap / swapMinutes, swapReviewed = no);
+//   those hours of the day are paid at the tăng ca rate instead of ×1 (never less than the day's ×2, ×3 on a ngày lễ).
+export function computeEmployee(emp, rows, notes, s, month, dates = [], requests = {}) {
   const sh = Object.fromEntries(Object.entries(s.shifts).map(([k, x]) => [k, { start: toMin(x.start), end: toMin(x.end) }]));
   const split = toMin(s.ca2From || '13:00');
   const years = yearsWorked(emp.startDate, lastDay(month));
@@ -140,8 +149,20 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
       lone = marks.reduce((b, m) => (Math.abs(m.at - p) < Math.abs(b.at - p) ? m : b));
       [inAt, outAt] = lone.kind === 'in' ? [p, null] : [null, p];
     }
-    const day = { date, in: hhmm(inAt), out: hhmm(outAt), rows: list.length, flags: [], info: [], minutes: 0, otMinutes: 0 };
+    const day = { date, in: hhmm(inAt), out: hhmm(outAt), rows: list.length, flags: [], info: [], minutes: 0, otMinutes: 0, swapMinutes: 0 };
     days.push(day);
+    // the employee's own registration of the day
+    const req = requests[date] || {};
+    day.otRequested = req.overtime || 0;
+    day.swapRequested = req.swap || 0;
+    if (day.otRequested || day.swapRequested) day.request = { note: req.note || '', at: req.at || null };
+    if (day.swapRequested) {
+      day.swapStatus = note.swap ? 'yes' : note.swapReviewed ? 'no' : 'pending';
+      if (note.swap) {
+        day.swapManual = Number.isInteger(note.swapMinutes);
+        day.swapApproved = day.swapManual ? note.swapMinutes : day.swapRequested;
+      }
+    }
     if (list.length > 1) {
       const each = list.map((r) => `${hhmm(r.in) || '…'}–${hhmm(r.out) || '…'}`).join(', ');
       day.info.push(`Trùng ngày: ${list.length} dòng (${each}) → tính ${day.in || '…'}–${day.out || '…'}`);
@@ -150,6 +171,18 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
     const machine = list.map((r) => /2/.test(r.machineShift) ? 2 : /1/.test(r.machineShift) ? 1 : null).find(Boolean);
     day.shift = lone ? lone.shift : inAt != null ? (inAt < split ? 1 : 2) : machine || 1;
     const { start, end } = sh[day.shift];
+    // tăng ca: the time after the shift (rounded down to 5′), or registered by the employee; the admin decides
+    const reviewOvertime = () => {
+      day.otActual = outAt != null && outAt >= end ? Math.max(0, floor5(outAt) - end) : 0;
+      day.overtimeAlert = (day.extraMinutes || 0) > ALERT || day.otRequested > 0;
+      day.overtimeStatus = note.overtime ? 'yes' : note.reviewed ? 'no' : 'pending';
+      // approved without typed hours: the time after the shift; registered hours cap it (or stand alone with no check-out)
+      day.otDefault = !day.otRequested ? day.otActual : outAt != null ? Math.min(day.otRequested, day.otActual) : day.otRequested;
+      if (note.overtime) {
+        day.otManual = Number.isInteger(note.otMinutes);
+        day.otMinutes = day.otManual ? note.otMinutes : day.otDefault;
+      }
+    };
     day.lateMinutes = inAt != null ? Math.max(0, floor5(inAt) - start) : 0;
     const fullToEnd = day.shift === 2 && outAt != null && outAt < end && outAt >= toMin(s.ca2FullTo || '21:00');
     day.earlyMinutes = outAt != null && outAt < end && !fullToEnd ? end - floor5(outAt) : 0;
@@ -170,6 +203,7 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
         day.minutes = worked;
         day.manual = true;
       }
+      if (day.dayStatus !== 'off') reviewOvertime();
       continue;
     }
     // short of the shift by more than ALERT: the admin decides whether it was xin phép
@@ -180,17 +214,10 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
     if (outAt != null && outAt >= end) {
       to = end;
       day.extraMinutes = outAt - end;
-      day.overtimeAlert = day.extraMinutes > ALERT;
-      day.overtimeStatus = note.overtime ? 'yes' : note.reviewed ? 'no' : 'pending';
-      // tăng ca: the time after the shift (rounded down to 5′), or the hours the admin allowed
-      day.otActual = Math.max(0, floor5(outAt) - end);
-      if (note.overtime) {
-        day.otManual = Number.isInteger(note.otMinutes);
-        day.otMinutes = day.otManual ? note.otMinutes : day.otActual;
-      }
     } else {
       to = note.leave || fullToEnd ? end : floor5(outAt);
     }
+    reviewOvertime();
     day.from = hhmm(from);
     day.to = hhmm(to);
     day.minutes = Math.max(0, to - from);
@@ -207,7 +234,11 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
     day.double = worked && !day.holiday && workDay >= s.doubleFromDay;
     const mult = day.holiday ? s.holidayMultiplier : day.double ? 2 : 1;
     day.mult = mult;
-    day.pay = Math.round((day.minutes / 60) * rate * mult);
+    // trái ca approved: that many of the day's hours at the tăng ca rate
+    day.swapMinutes = day.swapStatus === 'yes' ? Math.min(day.swapApproved || 0, day.minutes) : 0;
+    day.swapMult = day.holiday ? s.holidayMultiplier : Math.max(mult, s.overtimePct / 100);
+    day.pay = Math.round(((day.minutes - day.swapMinutes) / 60) * rate * mult);
+    day.swapPay = Math.round((day.swapMinutes / 60) * rate * day.swapMult);
     day.otPay = Math.round((day.otMinutes / 60) * rate * (day.holiday ? s.holidayMultiplier : s.overtimePct / 100));
   }
 
@@ -215,11 +246,12 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
   const workDays = workDay;
   const regularPay = sum((d) => d.pay);
   const overtimePay = sum((d) => d.otPay);
+  const swapPay = sum((d) => d.swapPay);
   const allowance = workDays * s.allowancePerDay;
   // phụ cấp chức danh: fixed amounts per month for the extra jobs the admin gave the employee, paid when they worked
   const roles = emp.roles || [];
   const roleAllowance = workDays > 0 ? roles.reduce((t, x) => t + x.amount, 0) : 0;
-  const gross = regularPay + overtimePay + allowance + roleAllowance;
+  const gross = regularPay + overtimePay + swapPay + allowance + roleAllowance;
   // BHXH: deducted when the employee pays it (emp.noInsurance = the admin switched it off) and worked that month
   const insurance = workDays > 0 && !emp.noInsurance ? s.insurance : 0;
   return {
@@ -229,16 +261,18 @@ export function computeEmployee(emp, rows, notes, s, month, dates = []) {
     totals: {
       workDays,
       hours: sum((d) => d.minutes) / 60,
-      doubleHours: sum((d) => (d.double ? d.minutes : 0)) / 60,
-      holidayHours: sum((d) => (d.holiday ? d.minutes : 0)) / 60,
       overtimeHours: sum((d) => d.otMinutes) / 60,
-      regularPay, overtimePay, allowance, roleAllowance, gross,
+      swapHours: sum((d) => d.swapMinutes) / 60,
+      regularPay, overtimePay, swapPay, allowance, roleAllowance, gross,
+      doubleHours: sum((d) => (d.double ? d.minutes - d.swapMinutes : 0)) / 60,
+      holidayHours: sum((d) => (d.holiday ? d.minutes - d.swapMinutes : 0)) / 60,
       doublePay: sum((d) => (d.double ? d.pay : 0)),
       holidayPay: sum((d) => (d.holiday ? d.pay : 0)),
       insurance,
       net: gross - insurance,
       // days waiting for the admin: no / missing punch, late / early, or stayed after the shift, not decided yet
-      pending: days.filter((d) => d.dayStatus === 'pending' || (d.leaveAlert && d.leaveStatus === 'pending') || (d.overtimeAlert && d.overtimeStatus === 'pending')).length,
+      pending: days.filter(isPending).length,
+      requests: days.filter((d) => d.request).length,
       offDays: days.filter((d) => d.dayStatus === 'off').length,
     },
   };

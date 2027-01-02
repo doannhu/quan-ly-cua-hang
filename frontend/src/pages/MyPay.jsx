@@ -46,7 +46,7 @@ export default function MyPay({ onBack }) {
             <span className="muted small">Thực nhận{t.pending > 0 || data.upTo ? ' (tạm tính)' : ''}</span>
             <b className="my-pay-net">{money(t.net)}</b>
             <span className="muted small">
-              {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
+              {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.swapHours > 0 && ` · trái ca ${hours(t.swapHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
             </span>
             {t.pending > 0 && <span className="small d-warn">{t.pending} ngày đang chờ admin xác nhận, lương có thể thay đổi.</span>}
             {data.upTo && <span className="small muted">Tháng đang chạy, tính đến {dm(data.upTo)}.</span>}
@@ -57,10 +57,11 @@ export default function MyPay({ onBack }) {
             <div className="rb-line">
               <span>Lương giờ{me.probation ? ' (thử việc)' : ''}{me.years > 0 ? ` · thâm niên ${me.years} năm` : ''}</span><b>{money(me.rate)}</b>
             </div>
-            <div className="rb-line"><span>Lương giờ công ({hours(t.hours)})</span><b>{money(t.regularPay)}</b></div>
+            <div className="rb-line"><span>Lương giờ công ({hours(t.hours - (t.swapHours || 0))})</span><b>{money(t.regularPay)}</b></div>
             {t.doublePay > 0 && <div className="rb-line muted small"><span>· trong đó ×2 ({hours(t.doubleHours)})</span><span>{money(t.doublePay)}</span></div>}
             {t.holidayPay > 0 && <div className="rb-line muted small"><span>· trong đó ngày lễ ({hours(t.holidayHours)})</span><span>{money(t.holidayPay)}</span></div>}
             {t.overtimePay > 0 && <div className="rb-line"><span>Tăng ca ({hours(t.overtimeHours)})</span><b>{money(t.overtimePay)}</b></div>}
+            {t.swapPay > 0 && <div className="rb-line"><span>Trái ca ({hours(t.swapHours)})</span><b>{money(t.swapPay)}</b></div>}
             {t.allowance > 0 && <div className="rb-line"><span>Phụ cấp ({t.workDays} ngày)</span><b>{money(t.allowance)}</b></div>}
             {t.roleAllowance > 0 && me.roles.map((x, i) => (
               <div key={i} className="rb-line"><span>Phụ cấp chức danh ({x.title})</span><b>{money(x.amount)}</b></div>
@@ -77,7 +78,7 @@ export default function MyPay({ onBack }) {
             <p className="muted small rb-hint">
               Ca 1 {data.shifts[1].start}–{data.shifts[1].end}, Ca 2 {data.shifts[2].start}–{data.shifts[2].end}. Giờ vào và ra làm tròn
               xuống 5 phút, chỉ tính trong giờ ca. Từ ngày công thứ {data.doubleFromDay} tính ×2, ngày lễ ×{data.holidayMultiplier},
-              tăng ca {data.overtimePct}% lương giờ. Thưởng: giữ 70% thưởng bán hàng của mình, 30% vào quỹ chung (2/3 chia đều,
+              tăng ca và trái ca được duyệt {data.overtimePct}% lương giờ. Thưởng: giữ 70% thưởng bán hàng của mình, 30% vào quỹ chung (2/3 chia đều,
               1/3 theo điểm bình chọn).
             </p>
           </div>
@@ -97,6 +98,9 @@ export default function MyPay({ onBack }) {
                   </span>
                 </div>
                 {d.otMinutes > 0 && <p className="small pay-note">+ tăng ca {hours(d.otMinutes / 60)} · {money(d.otPay)}</p>}
+                {d.swapMinutes > 0 && <p className="small pay-note">trong đó trái ca {hours(d.swapMinutes / 60)} · {money(d.swapPay)}</p>}
+                {d.otRequested > 0 && d.overtimeStatus === 'no' && <p className="small muted pay-note">Đăng ký tăng ca {hours(d.otRequested / 60)}: không duyệt</p>}
+                {d.swapRequested > 0 && d.swapStatus === 'no' && <p className="small muted pay-note">Đăng ký trái ca {hours(d.swapRequested / 60)}: không duyệt</p>}
                 {d.pending && <p className="small d-warn pay-note">Chờ admin xác nhận</p>}
               </div>
             ))}

@@ -896,3 +896,47 @@ button.sale-kind { width: 100%; text-align: left; }
 .my-pay-head { display: flex; flex-direction: column; gap: 4px; }
 .my-pay-net { font-size: 34px; font-variant-numeric: tabular-nums; }
 .my-pay-days { margin: 0 16px; }
+
+/* Lịch tăng ca, trái ca (staff) */
+.ot-hint { margin: 6px 16px 10px; }
+.ot-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 10px 8px; }
+.ot-week { text-align: center; padding-bottom: 2px; }
+.ot-day { display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 54px; padding: 5px 0; border-radius: 10px;
+  background: var(--fill); color: var(--text); font-variant-numeric: tabular-nums; }
+.ot-day b { font-size: 15px; font-weight: 600; }
+.ot-day.today { box-shadow: inset 0 0 0 2px var(--blue); }
+.ot-day.has { background: rgba(175, 82, 222, 0.14); }
+.ot-day.on { background: #af52de; color: #fff; }
+.ot-day.on .ot-mark { color: #fff; }
+.ot-day:disabled { opacity: .45; }
+.ot-day.has:disabled { opacity: .7; }
+.ot-mark { font-size: 11px; font-weight: 600; line-height: 1.2; }
+.ot-mark.tc { color: #c93400; }
+.ot-mark.sw { color: #8944ab; }
+.ot-legend { margin: 6px 16px 12px; }
+.ot-form { display: flex; flex-direction: column; gap: 8px; }
+.ot-form .rb-pct input.pay-time { width: 70px; text-align: right; }
+.ot-note { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--sep); background: var(--bg); color: var(--text); font-size: 15px; }
+.ot-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.ot-msg { margin: 8px 16px; }
+.ot-row { align-items: flex-start; gap: 10px; text-align: left; }
+.ot-row .pay-day-date { min-width: 62px; padding-top: 1px; }
+.ot-row:disabled { opacity: 1; color: var(--text); }
+.ot-status.ok { color: var(--ok); font-weight: 600; }
+.ot-status.short { color: var(--short); font-weight: 600; }
+.ot-status.wait { color: var(--warn); }
+.ot-status.seen { color: var(--blue); }
+.ot-reqs { color: #8944ab; }
+.pay-day.req { box-shadow: inset 3px 0 0 #af52de; }
+.pay-day.req.warn { box-shadow: inset 3px 0 0 var(--warn); }
+.ot-refresh { flex-direction: column; align-items: stretch; gap: 6px; }
+.btn.ot-load { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px 14px; border-radius: 12px;
+  background: #af52de; color: #fff; font-size: 16px; font-weight: 600; }
+.btn.ot-load:active { background: #8944ab; }
+.btn.ot-load:disabled { opacity: .6; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .ot-mark.tc { color: #ffb340; }
+  :root:not([data-theme]) .ot-mark.sw, :root:not([data-theme]) .ot-reqs { color: #da8fff; }
+}
+:root[data-theme='dark'] .ot-mark.tc { color: #ffb340; }
+:root[data-theme='dark'] .ot-mark.sw, :root[data-theme='dark'] .ot-reqs { color: #da8fff; }

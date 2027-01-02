@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { UploadIcon } from '../components/icons.jsx';
+import { CalendarIcon, UploadIcon } from '../components/icons.jsx';
 import { Chevron, useDialog } from '../components/ui.jsx';
 
 // Tính lương (admin, from the home screen): upload the attendance export (bảng chấm công .xlsx), set the rates, and
@@ -179,25 +179,25 @@ function HalfDay({ d, onSet }) {
   );
 }
 
-// Tăng ca allowed: the admin can pay fewer (or more) hours than the time after the shift.
-function OvertimeHours({ d, onSet }) {
-  const [val, setVal] = useState(hoursText(d.otMinutes));
-  useEffect(() => setVal(hoursText(d.otMinutes)), [d.otMinutes]);
+// Hours approved (tăng ca or trái ca): the admin can pay fewer (or more) hours than the default — the time after the
+// shift / the hours the employee registered.
+function ApprovedHours({ label, minutes, manual, hint, resetLabel, onSet }) {
+  const [val, setVal] = useState(hoursText(minutes));
+  useEffect(() => setVal(hoursText(minutes)), [minutes]);
   const mins = parseHours(val);
   return (
     <div className="pay-ask pay-hours">
-      <span className="small">
-        Số giờ tăng ca cho phép{d.otManual ? ` (thực tế ${hoursText(d.otActual)} giờ)` : ''}
-      </span>
+      <span className="small">{label}{hint ? ` (${hint})` : ''}</span>
       <span className="pay-hours-edit">
-        <input className="pay-time" inputMode="decimal" value={val} onChange={(ev) => setVal(ev.target.value.slice(0, 5))} aria-label="Số giờ tăng ca cho phép" />
+        <input className="pay-time" inputMode="decimal" value={val} onChange={(ev) => setVal(ev.target.value.slice(0, 5))} aria-label={label} />
         <span className="small">giờ</span>
-        {d.otManual && <button className="btn link" onClick={() => onSet(true)}>Tính đủ</button>}
-        {mins && mins !== d.otMinutes && <button className="btn confirm" onClick={() => onSet(mins)}>Xác nhận</button>}
+        {manual && <button className="btn link" onClick={() => onSet(true)}>{resetLabel}</button>}
+        {mins && mins !== minutes && <button className="btn confirm" onClick={() => onSet(mins)}>Xác nhận</button>}
       </span>
     </div>
   );
 }
+const otHint = (d) => [d.in && d.out ? `máy chấm ${hoursText(d.otActual)} giờ` : '', d.otRequested ? `đăng ký ${hoursText(d.otRequested)} giờ` : ''].filter(Boolean).join(', ');
 
 // A day with no punch at all: nghỉ, or quên chấm công — then the admin types the hours worked. A day the uploaded
 // files do not reach yet (noFile, e.g. 31/12 when the file stops at 30/12) opens straight on the hours box.
@@ -233,7 +233,7 @@ function MissingDay({ d, noFile, onSet }) {
   );
 }
 
-function Employee({ e, month, range, alert, accounts, probationPct, onChanged, fail }) {
+function Employee({ e, month, range, alert, accounts, probationPct, overtimePct, onChanged, fail }) {
   const [open, setOpen] = useState(false);
   const [start, setStart] = useState(e.startDate || '');
   useEffect(() => setStart(e.startDate || ''), [e.startDate]);
@@ -276,9 +276,11 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
         <span className="rb-name">
           <b>{e.name}{e.probation && <em className="pay-tag pay-probation">Thử việc</em>}{!e.paysInsurance && <em className="pay-tag pay-noins">Không BHXH</em>}{e.roles.map((x, i) => <em key={i} className="pay-tag pay-noins">{x.title}</em>)}</b>
           <span className="muted small">
-            {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
+            {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}
+            {t.swapHours > 0 && ` · trái ca ${hours(t.swapHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
             {t.bonus > 0 && ` · thưởng ${money(t.bonus)}`}
           </span>
+          {t.requests > 0 && <span className="small ot-reqs">{t.requests} ngày nhân viên đăng ký tăng ca / trái ca</span>}
           {t.pending > 0 && <span className="small d-warn">{t.pending} ngày chờ xác nhận</span>}
         </span>
         <b className="rb-total">{money(t.net)}</b>
@@ -343,10 +345,11 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
             )}
           </div>
           <div className="rb-line"><span>Lương giờ{e.probation ? ` (thử việc ${probationPct}%)` : ''}</span><b>{money(e.rate)}</b></div>
-          <div className="rb-line"><span>Lương giờ công ({hours(t.hours)})</span><b>{money(t.regularPay)}</b></div>
+          <div className="rb-line"><span>Lương giờ công ({hours(t.hours - t.swapHours)})</span><b>{money(t.regularPay)}</b></div>
           {t.doublePay > 0 && <div className="rb-line muted small"><span>· trong đó ×2 ({hours(t.doubleHours)})</span><span>{money(t.doublePay)}</span></div>}
           {t.holidayPay > 0 && <div className="rb-line muted small"><span>· trong đó ngày lễ ({hours(t.holidayHours)})</span><span>{money(t.holidayPay)}</span></div>}
           {t.overtimePay > 0 && <div className="rb-line"><span>Tăng ca ({hours(t.overtimeHours)})</span><b>{money(t.overtimePay)}</b></div>}
+          {t.swapPay > 0 && <div className="rb-line"><span>Trái ca ({hours(t.swapHours)})</span><b>{money(t.swapPay)}</b></div>}
           {t.allowance > 0 && <div className="rb-line"><span>Phụ cấp ({t.workDays} ngày)</span><b>{money(t.allowance)}</b></div>}
           {t.roleAllowance > 0 && e.roles.map((x, i) => (
             <div key={i} className="rb-line"><span>Phụ cấp chức danh ({x.title})</span><b>{money(x.amount)}</b></div>
@@ -371,7 +374,7 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
           )}
           <div className="pay-days">
             {e.days.map((d) => (
-              <div key={d.date} className={`pay-day${d.flags.length || d.dayStatus === 'pending' ? ' warn' : ''}${d.dayStatus === 'off' ? ' off' : ''}`}>
+              <div key={d.date} className={`pay-day${d.flags.length || d.dayStatus === 'pending' ? ' warn' : ''}${d.dayStatus === 'off' ? ' off' : ''}${d.request ? ' req' : ''}`}>
                 <div className="pay-day-head">
                   <span className="pay-day-date">{weekday(d.date)} {dm(d.date)}</span>
                   <span className="muted small">
@@ -384,7 +387,16 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
                 </div>
                 {d.missing === 'both' && <MissingDay d={d} noFile={noFile(d.date)} onSet={(v) => note(d.date, 'day', v)} />}
                 {(d.missing === 'in' || d.missing === 'out') && <HalfDay d={d} onSet={(v) => note(d.date, 'day', v)} />}
+                {d.request && (
+                  <p className="small pay-note ot-reqs">
+                    Nhân viên đăng ký{d.otRequested > 0 && ` tăng ca ${hours(d.otRequested / 60)}`}{d.otRequested > 0 && d.swapRequested > 0 && ' ·'}
+                    {d.swapRequested > 0 && ` trái ca ${hours(d.swapRequested / 60)}`}
+                    {d.request.note && <> · «{d.request.note}»</>}
+                    {d.request.at && <span className="muted"> · gửi {stamp(d.request.at)}</span>}
+                  </p>
+                )}
                 {d.otMinutes > 0 && <p className="small pay-note">+ tăng ca {hours(d.otMinutes / 60)} · {money(d.otPay)}</p>}
+                {d.swapMinutes > 0 && <p className="small pay-note">trong đó trái ca {hours(d.swapMinutes / 60)} tính {Math.round(d.swapMult * 100)}% · {money(d.swapPay)}</p>}
                 {d.flags.map((f) => <p key={f} className="small d-warn pay-note">{f}</p>)}
                 {d.info.map((f) => <p key={f} className="muted small pay-note">{f}</p>)}
                 {d.leaveAlert && (
@@ -395,11 +407,32 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
                 )}
                 {d.overtimeAlert && (
                   <div className="pay-ask">
-                    <span className="small">Ra sau ca {d.extraMinutes}′. Tính tăng ca?</span>
+                    <span className={`small${d.overtimeStatus === 'pending' ? ' d-warn' : ''}`}>
+                      {d.extraMinutes > 0 ? `Ra sau ca ${d.extraMinutes}′` : d.out ? 'Không ra sau ca' : 'Không có giờ ra'}
+                      {d.otRequested > 0 && `, đăng ký ${hours(d.otRequested / 60)}`}. Tính tăng ca?
+                    </span>
                     <Decide label="Tăng ca" status={d.overtimeStatus} onSet={(v) => note(d.date, 'overtime', v)} />
                   </div>
                 )}
-                {d.overtimeAlert && d.overtimeStatus === 'yes' && <OvertimeHours d={d} onSet={(v) => note(d.date, 'overtime', v)} />}
+                {d.overtimeAlert && d.overtimeStatus === 'yes' && (
+                  <ApprovedHours label="Số giờ tăng ca cho phép" minutes={d.otMinutes} manual={d.otManual} hint={otHint(d)}
+                    resetLabel={d.otRequested ? 'Mặc định' : 'Tính đủ'} onSet={(v) => note(d.date, 'overtime', v)} />
+                )}
+                {d.swapStatus && (
+                  <div className="pay-ask">
+                    <span className={`small${d.swapStatus === 'pending' ? ' d-warn' : ''}`}>
+                      Trái ca (đổi ca) {hours(d.swapRequested / 60)}. Duyệt tính {overtimePct}%?
+                    </span>
+                    <Decide label="Duyệt" status={d.swapStatus} onSet={(v) => note(d.date, 'swap', v)} />
+                  </div>
+                )}
+                {d.swapStatus === 'yes' && (
+                  <ApprovedHours label="Số giờ trái ca duyệt" minutes={d.swapApproved} manual={d.swapManual}
+                    hint={d.swapManual ? `đăng ký ${hoursText(d.swapRequested)} giờ` : ''} resetLabel="Theo đăng ký" onSet={(v) => note(d.date, 'swap', v)} />
+                )}
+                {d.swapStatus === 'yes' && d.swapApproved > d.minutes && (
+                  <p className="small d-warn pay-note">Trái ca duyệt nhiều hơn giờ làm trong ngày: chỉ tính {hours(d.minutes / 60)}</p>
+                )}
               </div>
             ))}
           </div>
@@ -407,7 +440,9 @@ function Employee({ e, month, range, alert, accounts, probationPct, onChanged, f
             Ngày không chấm công: chọn Nghỉ, hoặc Đi làm rồi nhập số giờ (ví dụ 8, 7,5 hay 7:30). Ngày chưa có trong file
             chấm công: nhập số giờ rồi Xác nhận, hoặc chọn Nghỉ. Ngày chỉ có giờ vào hoặc
             giờ ra: xác nhận số giờ làm (đã gợi ý theo giờ chấm và ca). Hỏi xin phép
-            khi muộn + sớm quá {alert} phút, hỏi tăng ca khi ở lại sau ca quá {alert} phút; chọn Tăng ca rồi sửa được số giờ cho phép.
+            khi muộn + sớm quá {alert} phút, hỏi tăng ca khi ở lại sau ca quá {alert} phút hoặc khi nhân viên đăng ký; chọn Tăng ca
+            rồi sửa được số giờ cho phép (mặc định theo máy chấm, có đăng ký thì không quá số giờ đăng ký). Trái ca duyệt: số giờ
+            đó trong ngày tính {overtimePct}% lương giờ thay cho ×1.
           </p>
         </div>
       )}
@@ -530,6 +565,16 @@ export default function Payroll({ onBack }) {
   const at = months.indexOf(month);
   const total = (data?.employees || []).reduce((s, e) => s + e.totals.net, 0);
   const pending = (data?.employees || []).reduce((s, e) => s + e.totals.pending, 0);
+  const requests = (data?.employees || []).reduce((s, e) => s + (e.totals.requests || 0), 0);
+  // đăng ký sent after the page was opened: read the month again
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(null);
+  const refresh = async () => {
+    setRefreshing(true);
+    await load(month);
+    setRefreshing(false);
+    setLoadedAt(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }));
+  };
   return (
     <main className="page">
       <header className="nav">
@@ -608,7 +653,23 @@ export default function Payroll({ onBack }) {
                   </span>
                   <b className="rb-total">{money(total)}</b>
                 </div>
-                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} accounts={data.accounts || []} probationPct={data.settings.probationPct} alert={data.alert} onChanged={() => load()} fail={fail} />)}
+                <div className="row ot-refresh">
+                  <button className="btn ot-load" disabled={refreshing} onClick={refresh}>
+                    <CalendarIcon size={18} /> {refreshing ? 'Đang tải…' : 'Tải tăng ca, trái ca của nhân viên'}
+                  </button>
+                  <span className="rb-name">
+                    <span className="small">
+                      {requests > 0 ? `${requests} ngày nhân viên đăng ký tăng ca / trái ca` : 'Chưa có đăng ký tăng ca / trái ca'}
+                      {loadedAt && <span className="muted"> · đã tải lúc {loadedAt}</span>}
+                    </span>
+                    {(data.unmatchedRequests || []).length > 0 && (
+                      <span className="small d-warn">
+                        Chưa khớp bảng chấm công: {data.unmatchedRequests.map((x) => `${x.name} (${x.days} ngày)`).join(', ')}. Gắn tài khoản ở từng nhân viên.
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} accounts={data.accounts || []} probationPct={data.settings.probationPct} overtimePct={data.settings.overtimePct} alert={data.alert} onChanged={() => load()} fail={fail} />)}
               </div>
             </>
           )}
