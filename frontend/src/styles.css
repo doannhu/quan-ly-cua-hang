@@ -942,6 +942,10 @@ button.sale-kind { width: 100%; text-align: left; }
 .ot-reqs { color: #8944ab; }
 .pay-day.req { box-shadow: inset 3px 0 0 #af52de; }
 .pay-day.req.warn { box-shadow: inset 3px 0 0 var(--warn); }
+fieldset.pay-detail, fieldset.pay-holidays { border: 0; margin: 0; min-width: 0; }
+fieldset.pay-holidays { padding: 0; }
+fieldset:disabled .rb-step, fieldset:disabled .btn, fieldset:disabled input, fieldset:disabled select, fieldset:disabled .switch { opacity: 0.5; }
+.pay-locked { box-shadow: inset 3px 0 0 var(--blue); }
 .ot-refresh { flex-direction: column; align-items: stretch; gap: 6px; }
 .btn.ot-load { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px 14px; border-radius: 12px;
   background: #af52de; color: #fff; font-size: 16px; font-weight: 600; }

@@ -17,6 +17,10 @@ const h = (fn) => (req, res, next) => fn(req, res).catch(next);
 //   payTimesheet:YYYY-MM        { fileName, uploadedAt, uploadedBy, rows } — the month's attendance rows
 //   payNotes:YYYY-MM            { notes: { [code]: { [date]: { leave, leaveReviewed, overtime, reviewed, otMinutes, absent, workMinutes } } } }
 //   payPublish:YYYY-MM          { published, at, by } — the admin công bố the month: only then staff see their pay
+//   payLock:YYYY-MM             { locked, at, by, snapshot } — khoá sổ: the month's pay as it was when the admin locked
+//                               it; served instead of computing again, so later sales reports, thưởng, rates or
+//                               decisions do not change it. While locked the month's timesheet, decisions, ngày lễ and
+//                               staff registrations cannot be changed.
 //   payRequest:YYYY-MM:<userId> { userId, name, days: { [date]: { overtime, swap, note, at } } } — Lịch tăng ca / trái ca
 //                               a staff member registered (minutes); read again every time the month is computed, so
 //                               what they send later shows up for the admin by itself
@@ -183,22 +187,55 @@ export default function payrollRoutes(deps) {
     return { s, files, rows, dates, employees, bonus, accounts, unmatchedRequests };
   };
 
-  // GET /admin/payroll?month=YYYY-MM (default: the latest uploaded month, else this month) -> the month's pay per
-  // employee; any month can be opened, one with no bảng chấm công yet has no employees
-  r.get('/admin/payroll', adm, h(async (req, res) => {
-    const all = await months();
-    const month = MONTH.test(req.query.month || '') ? req.query.month : all[0] || nowParts().date.slice(0, 7);
+  // the month's pay as the pages show it: computed now, or the khoá sổ snapshot
+  const livePayload = async (month) => {
     const { s, files, rows, dates, employees, bonus, accounts, unmatchedRequests } = await monthView(month);
-    res.json({
-      months: all, month, settings: s, alert: ALERT,
+    return {
+      settings: s,
       files: files.map(({ rows: list, ...f }) => {
         const d = list.map((x) => x.date).sort();
         return { ...f, rows: list.length, employees: new Set(list.map((x) => x.code)).size, from: d[0], to: d.at(-1) };
       }),
       range: rows.length ? { from: dates[0], to: dates.at(-1), lastDay: lastDay(month) } : null,
       employees, bonus, accounts, unmatchedRequests,
+    };
+  };
+  const lockDoc = (month) => get(`payLock:${month}`);
+  const isLocked = async (month) => !!(await lockDoc(month))?.locked;
+  const payloadOf = async (month) => {
+    const lock = await lockDoc(month);
+    if (lock?.locked && lock.snapshot) return { ...lock.snapshot, lock: { locked: true, at: lock.at, by: lock.by } };
+    return { ...(await livePayload(month)), lock: { locked: false } };
+  };
+  const LOCKED = 'Tháng này đã khoá sổ. Mở khoá sổ ở trang Tính lương để sửa.';
+
+  // GET /admin/payroll?month=YYYY-MM (default: the latest uploaded month, else this month) -> the month's pay per
+  // employee; any month can be opened, one with no bảng chấm công yet has no employees. `settings` is always the
+  // current cách tính (for editing); a khoá sổ month's pay was computed with `lockedSettings`.
+  r.get('/admin/payroll', adm, h(async (req, res) => {
+    const all = await months();
+    const month = MONTH.test(req.query.month || '') ? req.query.month : all[0] || nowParts().date.slice(0, 7);
+    const { settings: used, ...p } = await payloadOf(month);
+    res.json({
+      months: all, month, settings: p.lock.locked ? await loadSettings() : used, lockedSettings: p.lock.locked ? used : null, alert: ALERT,
+      ...p,
       publish: (await get(`payPublish:${month}`)) || { published: false },
     });
+  }));
+
+  // PUT /admin/payroll/lock { month, locked } — khoá sổ: keep the month's pay as it is now (or open it again)
+  r.put('/admin/payroll/lock', adm, h(async (req, res) => {
+    const b = z.object({ month: z.string().regex(MONTH), locked: z.boolean() }).strict().safeParse(req.body);
+    if (!b.success) return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
+    const { month, locked } = b.data;
+    if (locked) {
+      if (!(await months()).includes(month)) return res.status(404).json({ error: 'Tháng này chưa có bảng chấm công' });
+      if (await isLocked(month)) return res.json({ ok: true, locked: true });
+      await put(`payLock:${month}`, { locked: true, at: new Date().toISOString(), by: req.user.name, snapshot: await livePayload(month) });
+    } else {
+      await put(`payLock:${month}`, { locked: false, at: new Date().toISOString(), by: req.user.name, snapshot: null });
+    }
+    res.json({ ok: true, locked });
   }));
 
   // PUT /admin/payroll/publish { month, published } — công bố a month to the staff (or take it back)
@@ -218,7 +255,7 @@ export default function payrollRoutes(deps) {
     const all = (await months()).filter((m) => shown.has(m));
     const month = MONTH.test(req.query.month || '') && all.includes(req.query.month) ? req.query.month : all[0] || null;
     if (!month) return res.json({ months: all, month: null, me: null });
-    const { s, employees, bonus } = await monthView(month);
+    const { settings: s, employees, bonus, lock } = await payloadOf(month);
     const e = employees.find((x) => x.account?.id === req.user.id && !x.sharedAccount);
     if (!e) return res.json({ months: all, month, me: null });
     const day = (d) => ({
@@ -232,7 +269,7 @@ export default function payrollRoutes(deps) {
     });
     const b = e.bonus;
     res.json({
-      months: all, month, upTo: bonus.upTo,
+      months: all, month, upTo: lock.locked ? null : bonus.upTo, locked: lock.locked,
       shifts: s.shifts, overtimePct: s.overtimePct, holidayMultiplier: s.holidayMultiplier, doubleFromDay: s.doubleFromDay,
       me: {
         name: e.name, rate: e.rate, years: e.years, probation: e.probation, paysInsurance: e.paysInsurance, roles: e.roles,
@@ -254,7 +291,7 @@ export default function payrollRoutes(deps) {
   // the timesheet day of this account (decisions and punches), if the month is uploaded
   const myDays = async (month, userId) => {
     if (!(await months()).includes(month)) return null;
-    const { employees } = await monthView(month);
+    const { employees } = await payloadOf(month);
     return employees.find((x) => x.account?.id === userId && !x.sharedAccount) || null;
   };
   const lockOf = (d) => ({ overtime: !!d?.overtimeAlert && d.overtimeStatus !== 'pending', swap: !!d?.swapStatus && d.swapStatus !== 'pending' });
@@ -280,7 +317,7 @@ export default function payrollRoutes(deps) {
       }
     }
     res.json({
-      month, months: open, today: nowParts().date, editable: open.includes(month) && !published, published,
+      month, months: open, today: nowParts().date, editable: open.includes(month) && !published && !(await isLocked(month)), published,
       days: doc?.days || {}, locked, decisions: published ? decisions : null,
     });
   }));
@@ -296,8 +333,8 @@ export default function payrollRoutes(deps) {
     const { date, overtime, swap, note = '' } = b.data;
     const month = date.slice(0, 7);
     if (!openMonths().includes(month)) return res.status(400).json({ error: 'Chỉ đăng ký được tháng trước, tháng này và tháng sau' });
-    if ((await get(`payPublish:${month}`))?.published) {
-      return res.status(409).json({ error: 'Lương tháng này đã công bố, không sửa được nữa. Báo admin nếu cần sửa.' });
+    if ((await get(`payPublish:${month}`))?.published || await isLocked(month)) {
+      return res.status(409).json({ error: 'Lương tháng này đã chốt, không sửa được nữa. Báo admin nếu cần sửa.' });
     }
     const e = await myDays(month, req.user.id);
     const lock = lockOf(e?.days.find((d) => d.date === date));
@@ -323,6 +360,9 @@ export default function payrollRoutes(deps) {
     for (const x of rows) byMonth.set(x.date.slice(0, 7), [...(byMonth.get(x.date.slice(0, 7)) || []), x]);
     const fileName = String(req.query.name || '').slice(0, 200) || 'Bảng chấm công';
     const uploadedAt = new Date().toISOString();
+    for (const month of byMonth.keys()) {
+      if (await isLocked(month)) return res.status(409).json({ error: `Tháng ${Number(month.slice(5))}/${month.slice(0, 4)} đã khoá sổ. Mở khoá sổ rồi tải lại file.` });
+    }
     let replaced = false;
     for (const [month, list] of byMonth) {
       const k = `payTimesheet:${month}`;
@@ -345,6 +385,7 @@ export default function payrollRoutes(deps) {
     const month = String(req.query.month || '');
     const name = String(req.query.name || '');
     if (!MONTH.test(month)) return res.status(400).json({ error: 'Tháng không hợp lệ' });
+    if (await isLocked(month)) return res.status(409).json({ error: LOCKED });
     const doc = await get(`payTimesheet:${month}`);
     const old = filesOf(doc);
     if (!old.some((f) => f.fileName === name)) return res.status(404).json({ error: 'Không có file này' });
@@ -374,6 +415,7 @@ export default function payrollRoutes(deps) {
   r.put('/admin/payroll/holidays', adm, h(async (req, res) => {
     const b = z.object({ month: z.string().regex(MONTH), dates: z.array(z.string().regex(DATE)).max(31) }).safeParse(req.body);
     if (!b.success || b.data.dates.some((d) => !d.startsWith(b.data.month))) return res.status(400).json({ error: 'Ngày lễ không hợp lệ' });
+    if (await isLocked(b.data.month)) return res.status(409).json({ error: LOCKED });
     const cur = await loadSettings();
     const holidays = [...new Set([...(cur.holidays || []).filter((d) => !d.startsWith(b.data.month)), ...b.data.dates])].sort();
     await put('paySettings', { ...cur, holidays });
@@ -431,6 +473,7 @@ export default function payrollRoutes(deps) {
     const n = noteInput.safeParse(req.body);
     if (!base.success || !n.success || !base.data.date.startsWith(base.data.month)) return res.status(400).json({ error: 'Ghi chú không hợp lệ' });
     const { month, code, date } = base.data;
+    if (await isLocked(month)) return res.status(409).json({ error: LOCKED });
     const k = `payNotes:${month}`;
     const notes = (await get(k))?.notes || {};
     const day = { ...(notes[code]?.[date] || {}) };
@@ -445,6 +488,7 @@ export default function payrollRoutes(deps) {
     const b = z.object({ month: z.string().regex(MONTH), code: z.string().min(1).max(40), dates: z.array(z.string().regex(DATE)).min(1).max(31) }).safeParse(req.body);
     if (!b.success || b.data.dates.some((d) => !d.startsWith(b.data.month))) return res.status(400).json({ error: 'Danh sách ngày không hợp lệ' });
     const { month, code, dates } = b.data;
+    if (await isLocked(month)) return res.status(409).json({ error: LOCKED });
     const k = `payNotes:${month}`;
     const notes = (await get(k))?.notes || {};
     const mine = { ...(notes[code] || {}) };

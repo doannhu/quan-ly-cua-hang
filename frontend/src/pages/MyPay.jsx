@@ -43,13 +43,14 @@ export default function MyPay({ onBack }) {
       {me && (
         <>
           <div className="group pad my-pay-head">
-            <span className="muted small">Thực nhận{t.pending > 0 || data.upTo ? ' (tạm tính)' : ''}</span>
+            <span className="muted small">Thực nhận{!data.locked && (t.pending > 0 || data.upTo) ? ' (tạm tính)' : ''}</span>
             <b className="my-pay-net">{money(t.net)}</b>
             <span className="muted small">
               {t.workDays} ngày công · {hours(t.hours)}{t.overtimeHours > 0 && ` · tăng ca ${hours(t.overtimeHours)}`}{t.swapHours > 0 && ` · trái ca ${hours(t.swapHours)}`}{t.offDays > 0 && ` · nghỉ ${t.offDays}`}
             </span>
             {t.pending > 0 && <span className="small d-warn">{t.pending} ngày đang chờ admin xác nhận, lương có thể thay đổi.</span>}
             {data.upTo && <span className="small muted">Tháng đang chạy, tính đến {dm(data.upTo)}.</span>}
+            {data.locked && <span className="small muted">Lương tháng này đã chốt sổ.</span>}
           </div>
 
           <h3 className="group-title">Chi tiết</h3>

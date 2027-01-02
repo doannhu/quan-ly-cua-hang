@@ -37,7 +37,7 @@ const TIME_FIELDS = [
   { get: (s) => s.ca2FullTo, set: (s, v) => ({ ...s, ca2FullTo: v }), label: 'Ca 2 ra từ giờ này tính đủ ca' },
 ];
 
-function Settings({ settings, month, onSaved, fail }) {
+function Settings({ settings, month, locked, onSaved, fail }) {
   const toForm = (s) => ({ ...s, ...Object.fromEntries([...MONEY_FIELDS, ...NUM_FIELDS].map(({ key }) => [key, String(s[key])])) });
   const [form, setForm] = useState(() => toForm(settings));
   const [open, setOpen] = useState(!settings.baseRate);
@@ -107,7 +107,7 @@ function Settings({ settings, month, onSaved, fail }) {
               {busy ? 'Đang lưu…' : changed ? 'Lưu và tính lại' : 'Đã lưu'}
             </button>
             {month && (
-              <div className="pay-holidays">
+              <fieldset className="pay-holidays" disabled={locked}>
                 <b>Ngày lễ {monthLabel(month).toLowerCase()}</b>
                 <div className="chips">
                   {holidays.map((d) => (
@@ -117,8 +117,9 @@ function Settings({ settings, month, onSaved, fail }) {
                     min={`${month}-01`} max={`${month}-31`} onChange={(e) => setDay(e.target.value)} />
                   <button className="chip add" disabled={!day || !day.startsWith(month) || holidays.includes(day)} onClick={() => setHolidays([...holidays, day])}>+ Thêm</button>
                 </div>
-              </div>
+              </fieldset>
             )}
+            {locked && <p className="small d-warn rb-hint">{monthLabel(month)} đã khoá sổ: đổi cách tính không làm thay đổi lương tháng này.</p>}
             <p className="muted small rb-hint">
               Mỗi ngày chỉ áp một hệ số cao nhất: ngày lễ ×{settings.holidayMultiplier}, từ ngày công thứ {settings.doubleFromDay} của
               nhân viên ×2, còn lại ×1. Giờ vào và ra làm tròn xuống 5 phút, chỉ tính trong giờ ca.
@@ -233,7 +234,7 @@ function MissingDay({ d, noFile, onSet }) {
   );
 }
 
-function Employee({ e, month, range, alert, accounts, probationPct, overtimePct, onChanged, fail }) {
+function Employee({ e, month, range, alert, accounts, probationPct, overtimePct, locked, onChanged, fail }) {
   const [open, setOpen] = useState(false);
   const [start, setStart] = useState(e.startDate || '');
   useEffect(() => setStart(e.startDate || ''), [e.startDate]);
@@ -287,7 +288,7 @@ function Employee({ e, month, range, alert, accounts, probationPct, overtimePct,
         <Chevron open={open} />
       </button>
       {open && (
-        <div className="saved-day-body pay-detail">
+        <fieldset className="saved-day-body pay-detail" disabled={locked}>
           <div className="rb-line">
             <span>Ngày vào làm <span className="muted small">(thâm niên {e.years} năm)</span></span>
             <span className="pay-start">
@@ -444,7 +445,7 @@ function Employee({ e, month, range, alert, accounts, probationPct, overtimePct,
             rồi sửa được số giờ cho phép (mặc định theo máy chấm, có đăng ký thì không quá số giờ đăng ký). Trái ca duyệt: số giờ
             đó trong ngày tính {overtimePct}% lương giờ thay cho ×1.
           </p>
-        </div>
+        </fieldset>
       )}
     </>
   );
@@ -576,6 +577,26 @@ export default function Payroll({ onBack }) {
   const setPublished = async (on) => {
     try { await api.put('/admin/payroll/publish', { month, published: on }); await load(month); } catch (e) { fail(e); }
   };
+  // khoá sổ: the month's pay is kept as it is now — sales reports, thưởng, rates or decisions no longer change it
+  const locked = !!data?.lock?.locked;
+  const setLocked = async (on) => {
+    try { await api.put('/admin/payroll/lock', { month, locked: on }); await load(month); } catch (e) { fail(e); }
+  };
+  const toggleLock = () => {
+    if (locked) {
+      ask({
+        title: 'Mở khoá sổ?',
+        message: 'Lương sẽ tính lại theo doanh số, thưởng, cách tính và đăng ký mới nhất, số tiền có thể thay đổi.',
+        actions: [{ label: 'Huỷ' }, { label: 'Mở khoá', style: 'danger', onClick: () => setLocked(false) }],
+      });
+    } else {
+      ask({
+        title: `Khoá sổ lương ${monthLabel(month).toLowerCase()}?`,
+        message: `Lương giữ nguyên như bây giờ (tổng ${money(total)}). Nhân viên cập nhật doanh số, thưởng hay đăng ký tăng ca cũng không làm thay đổi. Trong lúc khoá không sửa được bảng chấm công và các ngày.${pending > 0 ? ` Còn ${pending} ngày chờ xác nhận (chưa tính).` : ''}`,
+        actions: [{ label: 'Huỷ' }, { label: 'Khoá sổ', style: 'bold', onClick: () => setLocked(true) }],
+      });
+    }
+  };
   const togglePublish = () => {
     if (published) {
       ask({
@@ -646,6 +667,22 @@ export default function Payroll({ onBack }) {
               </button>
             </div>
           )}
+          {month && data.files?.length > 0 && (
+            <div className={`group pad rate-lock${locked ? ' pay-locked' : ''}`}>
+              <span className="rb-name">
+                <b>{locked ? '🔒 ' : ''}Khoá sổ</b>
+                <span className="muted small">
+                  {locked
+                    ? `Đã khoá sổ ${stamp(data.lock.at)}${data.lock.by ? ` bởi ${data.lock.by}` : ''}: lương giữ nguyên, doanh số, thưởng hay cách tính thay đổi cũng không ảnh hưởng. Mở khoá để sửa.`
+                    : 'Chưa khoá: lương còn thay đổi theo doanh số, thưởng và các ngày admin xác nhận.'}
+                </span>
+              </span>
+              <button type="button" role="switch" aria-checked={locked} aria-label="Khoá sổ"
+                className={`switch${locked ? ' on' : ''}`} onClick={toggleLock}>
+                <span />
+              </button>
+            </div>
+          )}
           <h3 className="group-title">Bảng chấm công{data.files?.length ? ` · ${data.files.length} file` : ''}</h3>
           <div className="group">
             {(data.files || []).map((f) => (
@@ -656,7 +693,7 @@ export default function Payroll({ onBack }) {
                     {f.employees} nhân viên · {f.rows} dòng · {dm(f.from)}–{dm(f.to)} · tải {stamp(f.uploadedAt)}{f.uploadedBy && ` bởi ${f.uploadedBy}`}
                   </span>
                 </span>
-                <button className="btn link danger-text" onClick={() => removeFile(f)}>Xoá</button>
+                <button className="btn link danger-text" disabled={locked} onClick={() => removeFile(f)}>Xoá</button>
               </div>
             ))}
             {data.range && data.range.to < data.range.lastDay && (
@@ -664,7 +701,7 @@ export default function Payroll({ onBack }) {
                 Chấm công đến {dm(data.range.to)}, chưa đủ tháng. Tải thêm file, hoặc nhập số giờ các ngày từ {dm(data.range.to.slice(0, 8) + String(Number(data.range.to.slice(8)) + 1).padStart(2, '0'))} ở từng nhân viên.
               </p>
             )}
-            <button className="add-row" disabled={busy} onClick={() => fileRef.current?.click()}>
+            <button className="add-row" disabled={busy || locked} onClick={() => fileRef.current?.click()}>
               <UploadIcon size={18} /> {busy ? 'Đang đọc file…' : data.files?.length ? 'Tải thêm bảng chấm công' : 'Tải bảng chấm công (.xlsx)'}
             </button>
             <input ref={fileRef} type="file" hidden multiple accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -674,7 +711,7 @@ export default function Payroll({ onBack }) {
             Chọn được nhiều file một lần (mỗi máy chấm công hoặc mỗi đợt một file). Một người cùng một ngày có trong nhiều
             file thì lấy file tải sau có giờ chấm; tải lại file cùng tên sẽ thay file cũ.
           </p>
-          <Settings settings={data.settings} month={month} onSaved={() => load()} fail={fail} />
+          <Settings settings={data.settings} month={month} locked={locked} onSaved={() => load()} fail={fail} />
           {data.bonus && data.employees.length > 0 && <BonusFund bonus={data.bonus} />}
           {data.employees.length > 0 && (
             <>
@@ -705,7 +742,7 @@ export default function Payroll({ onBack }) {
                     )}
                   </span>
                 </div>
-                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} accounts={data.accounts || []} probationPct={data.settings.probationPct} overtimePct={data.settings.overtimePct} alert={data.alert} onChanged={() => load()} fail={fail} />)}
+                {data.employees.map((e) => <Employee key={e.code} e={e} month={month} range={data.range} accounts={data.accounts || []} probationPct={(data.lockedSettings || data.settings).probationPct} overtimePct={(data.lockedSettings || data.settings).overtimePct} locked={locked} alert={data.alert} onChanged={() => load()} fail={fail} />)}
               </div>
             </>
           )}

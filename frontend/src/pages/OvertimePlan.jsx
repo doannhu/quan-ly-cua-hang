@@ -103,7 +103,7 @@ export default function OvertimePlan({ onBack }) {
           <p className={`small center ot-hint${data.editable ? ' muted' : ' d-warn'}`}>
             {data.published ? 'Lương tháng này đã công bố, không sửa được nữa.'
               : data.editable ? 'Chọn ngày rồi nhập số giờ tăng ca, trái ca. Gửi lúc nào cũng được, admin sẽ duyệt khi tính lương.'
-                : 'Tháng này không còn đăng ký được.'}
+                : data.months.includes(data.month) ? 'Lương tháng này đã chốt, không sửa được nữa.' : 'Tháng này không còn đăng ký được.'}
           </p>
 
           <div className="group pad ot-cal">
