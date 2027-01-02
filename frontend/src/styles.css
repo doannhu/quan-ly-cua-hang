@@ -745,6 +745,19 @@ button.sale-kind { width: 100%; text-align: left; }
 .month-label { font-size: 17px; }
 .month-step { font-size: 28px; line-height: 1; padding: 6px 16px; }
 .month-step:disabled { opacity: 0.3; }
+.month-open { color: var(--text); font-weight: 600; padding: 6px 10px; border-radius: 10px; }
+.month-open[aria-expanded='true'] { background: var(--fill); }
+.month-cal { background: var(--card); border-radius: 12px; padding: 6px 10px 10px; margin: -6px 0 16px; }
+.month-cal-head { display: flex; align-items: center; justify-content: space-between; }
+.month-cal-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.month-cal-cell { position: relative; padding: 12px 0; border-radius: 10px; background: var(--fill); color: var(--text); font-size: 15px; font-weight: 600; }
+.month-cal-cell.on { background: var(--blue); color: #fff; }
+.month-cal-cell:disabled { opacity: 0.35; }
+.month-cal-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); vertical-align: middle; }
+.month-cal-cell .month-cal-dot { position: absolute; top: 6px; right: 8px; }
+.month-cal-cell.on .month-cal-dot { background: #fff; }
+.month-cal-hint { margin: 8px 2px 0; display: flex; align-items: center; gap: 6px; }
+.month-cal-hint .btn { margin-left: auto; padding: 0; }
 .self-check-card.none { border-left-color: var(--sep); }
 /* admin: Kết quả đã lưu */
 .saved-day { width: 100%; text-align: left; gap: 10px; align-items: center; }

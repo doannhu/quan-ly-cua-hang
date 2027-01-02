@@ -494,6 +494,35 @@ function BonusFund({ bonus }) {
   );
 }
 
+// Tap the month: a calendar of the 12 months of a year (‹ › change the year) to jump to any month up to `max`;
+// months with a bảng chấm công are marked with a dot.
+function MonthCalendar({ month, max, withData, onPick, onClose }) {
+  const [year, setYear] = useState(Number(month.slice(0, 4)));
+  const maxYear = Number(max.slice(0, 4));
+  return (
+    <div className="month-cal">
+      <div className="month-cal-head">
+        <button className="btn link month-step" aria-label="Năm trước" onClick={() => setYear(year - 1)}>‹</button>
+        <b>Năm {year}</b>
+        <button className="btn link month-step" aria-label="Năm sau" disabled={year >= maxYear} onClick={() => setYear(year + 1)}>›</button>
+      </div>
+      <div className="month-cal-grid">
+        {Array.from({ length: 12 }, (_, i) => {
+          const m = `${year}-${String(i + 1).padStart(2, '0')}`;
+          return (
+            <button key={m} className={`month-cal-cell${m === month ? ' on' : ''}`} disabled={m > max} onClick={() => onPick(m)}
+              aria-label={`Tháng ${i + 1}/${year}${withData.includes(m) ? ' (có bảng chấm công)' : ''}`}>
+              Th {i + 1}
+              {withData.includes(m) && <span className="month-cal-dot" />}
+            </button>
+          );
+        })}
+      </div>
+      <p className="muted small month-cal-hint"><span className="month-cal-dot" /> đã có bảng chấm công · <button className="btn link" onClick={onClose}>Đóng</button></p>
+    </div>
+  );
+}
+
 export default function Payroll({ onBack }) {
   const [dialog, ask] = useDialog();
   const [data, setData] = useState(null);
@@ -561,8 +590,11 @@ export default function Payroll({ onBack }) {
       });
     }
   };
-  const months = data?.months || [];
-  const at = months.indexOf(month);
+  // step through every month (not only those with a bảng chấm công), up to next month
+  const shiftMonth = (m, n) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+  const now = new Date();
+  const [picking, setPicking] = useState(false);
+  const lastMonth = shiftMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`, 1);
   const total = (data?.employees || []).reduce((s, e) => s + e.totals.net, 0);
   const pending = (data?.employees || []).reduce((s, e) => s + e.totals.pending, 0);
   const requests = (data?.employees || []).reduce((s, e) => s + (e.totals.requests || 0), 0);
@@ -589,12 +621,16 @@ export default function Payroll({ onBack }) {
         <>
           {month && (
             <div className="group month-pick">
-              <button className="btn link month-step" aria-label="Tháng trước" disabled={at < 0 || at >= months.length - 1} onClick={() => load(months[at + 1])}>‹</button>
-              <b className="month-label">{monthLabel(month)}</b>
-              <button className="btn link month-step" aria-label="Tháng sau" disabled={at <= 0} onClick={() => load(months[at - 1])}>›</button>
+              <button className="btn link month-step" aria-label="Tháng trước" onClick={() => load(shiftMonth(month, -1))}>‹</button>
+              <button className="btn link month-label month-open" aria-expanded={picking} onClick={() => setPicking(!picking)}>{monthLabel(month)} ▾</button>
+              <button className="btn link month-step" aria-label="Tháng sau" disabled={month >= lastMonth} onClick={() => load(shiftMonth(month, 1))}>›</button>
             </div>
           )}
-          {month && (
+          {month && picking && (
+            <MonthCalendar month={month} max={lastMonth} withData={data.months || []} onClose={() => setPicking(false)}
+              onPick={(m) => { setPicking(false); load(m); }} />
+          )}
+          {month && data.files?.length > 0 && (
             <div className="group pad rate-lock">
               <span className="rb-name">
                 <b>Công bố cho nhân viên</b>
@@ -673,7 +709,16 @@ export default function Payroll({ onBack }) {
               </div>
             </>
           )}
-          {!data.employees.length && <p className="muted center">Chưa có bảng chấm công. Tải file xuất từ máy chấm công để tính lương.</p>}
+          {!data.employees.length && (
+            <>
+              <p className="muted center">{monthLabel(month)} chưa có bảng chấm công. Tải file xuất từ máy chấm công để tính lương.</p>
+              {(data.unmatchedRequests || []).length > 0 && (
+                <p className="small center ot-reqs">
+                  Đã có đăng ký tăng ca / trái ca: {data.unmatchedRequests.map((x) => `${x.name} (${x.days} ngày)`).join(', ')}. Sẽ hiện ở từng nhân viên khi tải bảng chấm công.
+                </p>
+              )}
+            </>
+          )}
         </>
       )}
       {dialog}

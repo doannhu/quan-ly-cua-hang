@@ -4,7 +4,7 @@ import Login from './pages/Login.jsx';
 import StaffHome from './pages/StaffHome.jsx';
 import StaffReport from './pages/StaffReport.jsx';
 import MyReports from './pages/MyReports.jsx';
-import Admin from './pages/Admin.jsx';
+import Admin, { StaffStores } from './pages/Admin.jsx';
 import SalesReport from './pages/SalesReport.jsx';
 import SalesCheck from './pages/SalesCheck.jsx';
 import PmvCheck from './pages/PmvCheck.jsx';
@@ -16,7 +16,7 @@ import OvertimePlan from './pages/OvertimePlan.jsx';
 
 export default function App() {
   const [auth, setAuth] = useState(() => session.get());
-  // home | report | sales | check | rate | mine | edit | pay | overtime | admin | pmv, ratings, payroll (admin)
+  // home | report | sales | check | rate | mine | edit | pay | overtime | admin | people | pmv, ratings, payroll (admin)
   const [view, setView] = useState('home');
   const [editing, setEditing] = useState(null);
 
@@ -43,6 +43,7 @@ export default function App() {
   const edit = (s) => { setEditing(s); setView('edit'); };
 
   if (view === 'admin' && isAdmin) return <Admin onBack={home} />;
+  if (view === 'people' && isAdmin) return <StaffStores onBack={home} />;
   if (view === 'pmv' && isAdmin) return <PmvCheck onBack={home} />;
   if (view === 'ratings' && isAdmin) return <RatingResults onBack={home} />;
   if (view === 'payroll' && isAdmin) return <Payroll onBack={home} />;
@@ -64,6 +65,7 @@ export default function App() {
       onOpenCheck={() => setView('check')}
       onOpenMine={mine}
       onOpenAdmin={isAdmin ? () => setView('admin') : undefined}
+      onOpenPeople={isAdmin ? () => setView('people') : undefined}
       onOpenPmv={isAdmin ? () => setView('pmv') : undefined}
       onOpenVote={() => setView(isAdmin ? 'ratings' : 'rate')}
       onOpenPayroll={() => setView(isAdmin ? 'payroll' : 'pay')}

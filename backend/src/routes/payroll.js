@@ -183,11 +183,11 @@ export default function payrollRoutes(deps) {
     return { s, files, rows, dates, employees, bonus, accounts, unmatchedRequests };
   };
 
-  // GET /admin/payroll?month=YYYY-MM (default: the latest uploaded month) -> the month's pay per employee
+  // GET /admin/payroll?month=YYYY-MM (default: the latest uploaded month, else this month) -> the month's pay per
+  // employee; any month can be opened, one with no bảng chấm công yet has no employees
   r.get('/admin/payroll', adm, h(async (req, res) => {
     const all = await months();
-    const month = MONTH.test(req.query.month || '') ? req.query.month : all[0] || null;
-    if (!month) return res.json({ months: all, month: null, settings: await loadSettings(), file: null, employees: [] });
+    const month = MONTH.test(req.query.month || '') ? req.query.month : all[0] || nowParts().date.slice(0, 7);
     const { s, files, rows, dates, employees, bonus, accounts, unmatchedRequests } = await monthView(month);
     res.json({
       months: all, month, settings: s, alert: ALERT,

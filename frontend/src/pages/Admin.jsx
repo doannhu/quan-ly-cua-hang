@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
-import { CalendarIcon, ChartIcon, PencilIcon, StoreIcon, TrashIcon, UsersIcon } from '../components/icons.jsx';
+import { CalendarIcon, PencilIcon, StoreIcon, TrashIcon, UsersIcon } from '../components/icons.jsx';
 import { CounterBadge, Picker, SHIFTS, Segmented, counterColors, fmt, fmtDate, shiftLabel, useDialog } from '../components/ui.jsx';
 import Comparison from './Comparison.jsx';
 import SalesDashboard from './SalesDashboard.jsx';
@@ -20,41 +20,51 @@ const today = (offset = 0) => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 };
 
+const BackHome = ({ onBack }) => (
+  <header className="nav">
+    <button className="btn link back" onClick={onBack}>
+      <svg width="10" height="18" viewBox="0 0 10 18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 1L1 9l8 8" /></svg>
+      Trang chủ
+    </button>
+  </header>
+);
+
+// Quản trị (admin, from the home screen): the reports — báo cáo đếm, so sánh tồn, bán hàng
 export default function Admin({ onBack }) {
-  const [tab, setTab] = useState('reports');
-  const [reportView, setReportView] = useState('list'); // list | compare
+  const [reportView, setReportView] = useState('list'); // list | compare | sales
   const [dialog, ask] = useDialog();
   const fail = (e) => ask(info('Lỗi', e.message));
 
   return (
-    <main className="page has-tabbar">
-      <header className="nav">
-        <button className="btn link back" onClick={onBack}>
-          <svg width="10" height="18" viewBox="0 0 10 18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 1L1 9l8 8" /></svg>
-          Trang chủ
-        </button>
-      </header>
-      <h1 className="page-title">{{ reports: 'Báo cáo', staff: 'Nhân viên', catalog: 'Cửa hàng' }[tab]}</h1>
-      {tab === 'reports' && (
-        <>
-          <div className="view-switch">
-            <Segmented options={[{ value: 'list', label: 'Báo cáo đếm' }, { value: 'compare', label: 'So sánh tồn' }, { value: 'sales', label: 'Bán hàng' }]}
-              value={reportView} onChange={setReportView} />
-          </div>
-          {reportView === 'list' && <Reports ask={ask} fail={fail} />}
-          {reportView === 'compare' && <Comparison ask={ask} fail={fail} />}
-          {reportView === 'sales' && <Sales ask={ask} fail={fail} />}
-        </>
-      )}
+    <main className="page">
+      <BackHome onBack={onBack} />
+      <h1 className="page-title">Báo cáo</h1>
+      <div className="view-switch">
+        <Segmented options={[{ value: 'list', label: 'Báo cáo đếm' }, { value: 'compare', label: 'So sánh tồn' }, { value: 'sales', label: 'Bán hàng' }]}
+          value={reportView} onChange={setReportView} />
+      </div>
+      {reportView === 'list' && <Reports ask={ask} fail={fail} />}
+      {reportView === 'compare' && <Comparison ask={ask} fail={fail} />}
+      {reportView === 'sales' && <Sales ask={ask} fail={fail} />}
+      {dialog}
+    </main>
+  );
+}
+
+// Nhân viên và cửa hàng (admin, its own button on the home screen): staff accounts, and the stores with their counters
+export function StaffStores({ onBack }) {
+  const [tab, setTab] = useState('staff'); // staff | catalog
+  const [dialog, ask] = useDialog();
+  const fail = (e) => ask(info('Lỗi', e.message));
+  return (
+    <main className="page">
+      <BackHome onBack={onBack} />
+      <h1 className="page-title">{tab === 'staff' ? 'Nhân viên' : 'Cửa hàng'}</h1>
+      <div className="view-switch">
+        <Segmented options={[{ value: 'staff', label: 'Nhân viên' }, { value: 'catalog', label: 'Cửa hàng' }]} value={tab} onChange={setTab} />
+      </div>
       {tab === 'staff' && <Staff ask={ask} fail={fail} />}
       {tab === 'catalog' && <Catalog ask={ask} fail={fail} />}
-      <nav className="tabbar">
-        {[['reports', ChartIcon, 'Báo cáo'], ['staff', UsersIcon, 'Nhân viên'], ['catalog', StoreIcon, 'Cửa hàng']].map(([k, Icon, l]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-            <Icon size={24} />{l}
-          </button>
-        ))}
-      </nav>
       {dialog}
     </main>
   );

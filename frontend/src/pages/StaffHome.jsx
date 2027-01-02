@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarIcon, ChartIcon, CheckIcon, ClipboardIcon, GearIcon, HistoryIcon, UsersIcon, WalletIcon } from '../components/icons.jsx';
+import { CalendarIcon, ChartIcon, CheckIcon, ClipboardIcon, GearIcon, HistoryIcon, StoreIcon, UsersIcon, WalletIcon } from '../components/icons.jsx';
 import { Segmented } from '../components/ui.jsx';
 import { getTheme, setTheme } from '../theme.js';
 
@@ -9,7 +9,7 @@ const THEMES = [
   { value: 'dark', label: 'Tối' },
 ];
 
-export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck, onOpenMine, onOpenAdmin, onOpenPmv, onOpenVote, onOpenPayroll, onOpenOvertime, onLogout }) {
+export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck, onOpenMine, onOpenAdmin, onOpenPeople, onOpenPmv, onOpenVote, onOpenPayroll, onOpenOvertime, onLogout }) {
   const isAdmin = !!onOpenAdmin;
   const [theme, setThemeState] = useState(getTheme);
   const changeTheme = (t) => {
@@ -95,7 +95,18 @@ export default function StaffHome({ user, onOpenReport, onOpenSales, onOpenCheck
           <span className="menu-icon" style={{ background: '#8e8e93' }}><GearIcon size={22} /></span>
           <span className="menu-text">
             <b>Quản trị</b>
-            <span className="muted small">Báo cáo tổng, nhân viên, cửa hàng</span>
+            <span className="muted small">Báo cáo đếm, so sánh tồn, bán hàng</span>
+          </span>
+          <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
+        </button>
+      )}
+
+      {isAdmin && onOpenPeople && (
+        <button className="menu-btn" onClick={onOpenPeople} style={{ marginTop: 12 }}>
+          <span className="menu-icon" style={{ background: '#007aff' }}><StoreIcon size={22} /></span>
+          <span className="menu-text">
+            <b>Nhân viên và cửa hàng</b>
+            <span className="muted small">Tài khoản nhân viên, cửa hàng và quầy</span>
           </span>
           <svg className="menu-chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 1l6 6-6 6" /></svg>
         </button>
